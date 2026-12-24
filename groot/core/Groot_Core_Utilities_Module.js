@@ -1,7 +1,7 @@
 (function (global) {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
   var IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'];
   var VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov', 'avi', 'm3u8'];
   var COMPONENT_EXTENSIONS = IMAGE_EXTENSIONS.concat(['txt', 'pag', 'svga']).concat(VIDEO_EXTENSIONS);
@@ -844,12 +844,380 @@
   }
 
 
+
+  function candidateNameKey(value) {
+    var source = String(value || '').trim();
+    var parts = splitTrailingOrder(source);
+    return trimSeparators(parts.name).toLocaleLowerCase();
+  }
+
+  function buildCandidateTree(result) {
+    var sourceFiles = result && Array.isArray(result.files) ? result.files : [];
+    var nodes = [];
+    var containers = new Map();
+    var grouped = new Map();
+    var unsupportedReason = {
+      richText: '特殊字体需要文本渲染、PNG 生成及 @richfor 关联流程，暂不自动创建。',
+      tabButton: 'Tab 按钮属于 Tabs 组件的静态参数，需要专门的 Tab 结构适配。',
+      tabBackground: 'Tab 背景属于 Tabs 组件的静态参数，需要专门的 Tab 结构适配。',
+      subTabButton: '二级 Tab 按钮需要专门的 Tab 结构适配。',
+      subTabBackground: '二级 Tab 背景需要专门的 Tab 结构适配。',
+      tabContent: 'Tab 内容需要先构建 Tabs 组件及 panel 槽位。',
+      dialogBackground: '动态弹窗需要按钮与弹窗容器的关联结构。',
+      dialogContent: '动态弹窗内容需要专门的弹窗容器结构。',
+      emptyComponent: '独立空 TXT 暂无明确的原生组件类型。',
+      unknownMarker: '存在未识别的命名标记。',
+      unsupported: '文件类型不受支持。',
+      asset: '未识别为可创建的组件类型。'
+    };
+    var componentKeys = {
+      container: 'groot-div',
+      image: 'liveGrootLiveImage',
+      floatingImage: 'liveGrootLiveImage',
+      header: 'liveGrootLiveImage',
+      footer: 'liveGrootLiveImage',
+      button: 'liveGrootCommonButtonTask',
+      pag: 'vodGrootCommonPagPlayer',
+      video: 'commonGrootVideo',
+      carousel: 'commonGrootIegCarousel',
+      imageRule: 'vodGrootIegImgRule'
+    };
+
+    function parentNameOf(item) {
+      if (item.parent && item.parent.type === 'container') return item.parent.name || '';
+      return item.containerName || '';
+    }
+
+    function makeNode(type, identity, parentName, items) {
+      var id = 'candidate-' + nodes.length;
+      var first = items[0] || {};
+      var node = {
+        id: id,
+        type: type,
+        identity: String(identity || first.identity || first.fileName || type),
+        label: String(identity || first.identity || first.fileName || type),
+        parentName: parentName || '',
+        parentId: null,
+        slotName: null,
+        order: Number.isFinite(Number(first.order)) && Number(first.order) !== 9999
+          ? Number(first.order)
+          : (splitTrailingOrder(String(identity || first.identity || '')).order || 9999),
+        componentKey: componentKeys[type] || '',
+        importable: !!componentKeys[type],
+        include: !!componentKeys[type],
+        warnings: [],
+        errors: [],
+        fileNames: [],
+        assets: [],
+        sourceItems: items,
+        txtConfig: first.txtConfig && first.txtConfig.ok ? first.txtConfig : null,
+        children: []
+      };
+      items.forEach(function (item) {
+        if (item.fileName) node.fileNames.push(item.fileName);
+        (item.errors || []).forEach(function (message) { node.errors.push(item.fileName + '：' + message); });
+        (item.warnings || []).forEach(function (message) { node.warnings.push(item.fileName + '：' + message); });
+      });
+      if (node.importable && node.errors.length) {
+        node.importable = false;
+        node.include = false;
+        node.reason = '命名参数存在错误，已阻止创建。';
+      }
+      if (!node.importable) {
+        node.reason = node.reason || unsupportedReason[type] || '该类型尚未接入原生创建映射。';
+        if (node.warnings.indexOf(node.reason) < 0) node.warnings.push(node.reason);
+      }
+      nodes.push(node);
+      return node;
+    }
+
+    function addAsset(node, role, item, suffix) {
+      if (!item || !item.file) return null;
+      var key = node.id + ':' + role + (suffix == null ? '' : ':' + suffix);
+      var asset = { key: key, role: role, file: item.file, fileName: item.fileName || item.file.name || '' };
+      node.assets.push(asset);
+      return asset;
+    }
+
+    function groupKey(type, item) {
+      return type + '\u0000' + candidateNameKey(parentNameOf(item)) + '\u0000' +
+        String(item.identity || item.fileName || '').trim().toLocaleLowerCase();
+    }
+
+    sourceFiles.forEach(function (item, sourceIndex) {
+      if (item.type === 'button' || item.type === 'carousel' || item.type === 'imageRule') {
+        var key = groupKey(item.type, item);
+        if (!grouped.has(key)) grouped.set(key, { type: item.type, identity: item.identity, parentName: parentNameOf(item), items: [] });
+        grouped.get(key).items.push(item);
+      } else {
+        grouped.set('single\u0000' + sourceIndex + '\u0000' + String(item.fileName || ''), {
+          type: item.type,
+          identity: item.identity,
+          parentName: parentNameOf(item),
+          items: [item]
+        });
+      }
+    });
+
+    grouped.forEach(function (group) {
+      var type = group.type;
+      var items = group.items.slice();
+      if ((type === 'header' || type === 'footer') && items[0] && items[0].isContainer) type = 'container';
+      var node = makeNode(type, group.identity, group.parentName, items);
+      if (type === 'container') {
+        var item = items[0];
+        if (item && item.file && item.resourceType === 'image') addAsset(node, 'background', item);
+      } else if (type === 'image' || type === 'floatingImage' || type === 'header' || type === 'footer') {
+        addAsset(node, 'image', items[0]);
+      } else if (type === 'button') {
+        var roles = ['default', 'before', 'after', 'dialogPanel', 'dialogClose'];
+        var byRole = Object.create(null);
+        items.forEach(function (item) {
+          var role = roles.indexOf(item.state) >= 0 ? item.state : 'default';
+          if (byRole[role]) {
+            node.warnings.push('按钮状态「' + role + '」存在重复文件，使用第一个：' + byRole[role].fileName);
+            return;
+          }
+          byRole[role] = item;
+          addAsset(node, role, item);
+        });
+      } else if (type === 'pag') {
+        var pagItem = items[0];
+        if (pagItem && pagItem.entryPagFile) addAsset(node, 'entry', { file: pagItem.entryPagFile, fileName: pagItem.entryPagFileName || pagItem.fileName });
+        if (pagItem && pagItem.loopPagFile) addAsset(node, 'loop', { file: pagItem.loopPagFile, fileName: pagItem.loopPagFileName || pagItem.fileName });
+      } else if (type === 'video') {
+        addAsset(node, 'video', items[0]);
+      } else if (type === 'carousel') {
+        items.sort(function (a, b) {
+          return Number(a.params && a.params.itemOrder || a.order || 9999) -
+            Number(b.params && b.params.itemOrder || b.order || 9999);
+        });
+        node.order = Number(items[0] && items[0].params && items[0].params.itemOrder || node.order || 9999);
+        items.forEach(function (item, index) { addAsset(node, 'slide', item, index); });
+      } else if (type === 'imageRule') {
+        items.forEach(function (item) {
+          var role = item.params && item.params.ruleState === '收起' ? 'close' : 'open';
+          if (node.assets.some(function (asset) { return asset.role === role; })) {
+            node.warnings.push('图片规则「' + role + '」存在重复文件，使用第一个。');
+            return;
+          }
+          addAsset(node, role, item);
+        });
+      }
+
+      if (node.importable && !node.assets.length && ['image', 'floatingImage', 'header', 'footer', 'button', 'pag', 'video', 'carousel', 'imageRule'].indexOf(type) >= 0) {
+        node.importable = false;
+        node.include = false;
+        node.reason = '没有找到可上传的资源文件。';
+        node.warnings.push(node.reason);
+      }
+      if (node.importable && node.sourceItems.some(function (item) {
+        return (item.txtConfig && !item.txtConfig.ok) || (item.sidecar && !item.sidecar.txtConfig);
+      })) {
+        node.importable = false;
+        node.include = false;
+        node.reason = 'TXT 参数解析失败，已阻止创建。';
+        node.warnings.push(node.reason);
+      }
+    });
+
+    var containerLookup = new Map();
+    nodes.forEach(function (node) {
+      if (node.type !== 'container') return;
+      var key = candidateNameKey(node.identity);
+      if (!containerLookup.has(key)) containerLookup.set(key, node);
+      else node.warnings.push('发现同名容器，子级默认关联第一个。');
+    });
+
+    nodes.forEach(function (node) {
+      if (!node.parentName) return;
+      var parent = containerLookup.get(candidateNameKey(node.parentName));
+      if (parent && parent !== node) {
+        node.parentId = parent.id;
+        node.slotName = 'default';
+      } else {
+        node.warnings.push('未找到父容器「' + node.parentName + '」，导入时将放入页面根容器。');
+      }
+    });
+
+    nodes.forEach(function (node) {
+      if (node.parentId) {
+        var parent = nodes.find(function (candidate) { return candidate.id === node.parentId; });
+        if (parent) parent.children.push(node);
+      }
+    });
+
+    function sortTree(list) {
+      list.sort(function (a, b) {
+        return a.order - b.order || a.label.localeCompare(b.label, 'zh-CN');
+      });
+      list.forEach(function (node) { sortTree(node.children); });
+    }
+    var roots = nodes.filter(function (node) { return !node.parentId; });
+    sortTree(roots);
+
+    return {
+      version: '1.0.0',
+      roots: roots,
+      nodes: nodes,
+      stats: {
+        total: nodes.length,
+        importable: nodes.filter(function (node) { return node.importable; }).length,
+        unsupported: nodes.filter(function (node) { return !node.importable; }).length,
+        errors: nodes.reduce(function (count, node) { return count + node.errors.length; }, 0),
+        warnings: nodes.reduce(function (count, node) { return count + node.warnings.length; }, 0)
+      },
+      errors: (result && result.errors || []).slice(),
+      warnings: (result && result.warnings || []).slice()
+    };
+  }
+
+  function buildLayerSpec(candidateTree, uploadedUrls) {
+    var tree = candidateTree || {};
+    var urlMap = uploadedUrls || {};
+    var selected = (tree.nodes || []).filter(function (node) {
+      return node.importable && node.include !== false;
+    });
+    var selectedById = new Map();
+    selected.forEach(function (node) { selectedById.set(node.id, node); });
+    if (!selected.length) throw new Error('没有勾选可导入的候选组件。');
+
+    function propsFor(node) {
+      var item = node.sourceItems && node.sourceItems[0] || {};
+      var params = item.params || {};
+      var props = {};
+      var styles = {};
+      var files = node.assets || [];
+      function getRole(role) {
+        var asset = files.find(function (entry) { return entry.role === role; });
+        return asset ? urlMap[asset.key] || '' : '';
+      }
+
+      if (node.type === 'container') {
+        var background = getRole('background');
+        if (background) {
+          props.backgroundImage = background;
+          props.autoBgHeight = true;
+        }
+      } else if (node.type === 'image' || node.type === 'header' || node.type === 'footer') {
+        props.imgUrl = getRole('image');
+      } else if (node.type === 'floatingImage') {
+        var scalePercent = Math.max(1, Math.min(100, Math.round(Number(params.w || 0) / 7.5)));
+        var scaledWidth = 375 * (scalePercent / 100);
+        var centerX = Number(params.x || 0) / 2 + scaledWidth / 2;
+        props.imgUrl = getRole('image');
+        props.position = 'absolute';
+        props.horizontal = 'marginLeft';
+        props.vertical = 'top';
+        props.horizontalVal = Math.floor(centerX - 187.5);
+        props.verticalVal = Math.floor(Number(params.y || 0) / 2);
+        props.deep = 2;
+        props.scalePercent = scalePercent;
+      } else if (node.type === 'button') {
+        var fallback = getRole('default') || getRole('before') || getRole('after') || getRole('dialogPanel') || getRole('dialogClose');
+        props.buttonName = node.identity;
+        props.isDynamicShow = !!params.isAnimate;
+        props.position = 'absolute';
+        props.horizontal = 'left';
+        props.vertical = 'top';
+        props.horizontalVal = Math.floor(Number(params.x || 0) / 2);
+        props.verticalVal = Math.floor(Number(params.y || 0) / 2);
+        props.cover = getRole('default') || fallback;
+        props.coverBefore = getRole('before') || props.cover;
+        props.coverAfter = getRole('after') || props.cover;
+        if (getRole('dialogPanel') || getRole('dialogClose')) {
+          props.jumpAction = {};
+          if (getRole('dialogPanel')) {
+            props.jumpAction.handleType = 'HANDLE_TO_POP';
+            props.jumpAction.dialogPanelCover = getRole('dialogPanel');
+          }
+          if (getRole('dialogClose')) props.jumpAction.dialogCloseCover = getRole('dialogClose');
+        }
+      } else if (node.type === 'pag') {
+        var pag = item.pag || {};
+        props.position = pag.position || (Number(params.x || 0) === 0 && Number(params.y || 0) === 0 ? 'relative' : 'absolute');
+        props.horizontalVal = props.position === 'relative' ? 0 : Math.floor(Number(params.x || 0) / 2);
+        props.verticalVal = props.position === 'relative' ? 0 : Math.floor(Number(params.y || 0) / 2);
+        if (Number(params.w || 0)) props.pagWidth = Math.floor(Number(params.w) / 2);
+        if (Number(params.h || 0)) props.pagHeight = Math.floor(Number(params.h) / 2);
+        props.entryPagFile = getRole('entry') || getRole('loop');
+        props.loopPagFile = getRole('loop') || getRole('entry');
+      } else if (node.type === 'video') {
+        props.src = getRole('video');
+        styles.position = 'absolute';
+        styles.left = Math.floor(Number(params.x || 0) / 2) + 'px';
+        styles.top = Math.floor(Number(params.y || 0) / 2) + 'px';
+        if (Number(params.w || 0)) styles.width = Math.floor(Number(params.w) / 2) + 'px';
+      } else if (node.type === 'carousel') {
+        var first = item.params || {};
+        props.innerStyle = {
+          width: Math.floor(Number(first.w || 0) / 2),
+          height: Math.floor(Number(first.h || 0) / 2 + Number(first.y || 0) / 2),
+          left: Math.floor(Number(first.x || 0) / 2),
+          top: Math.floor(Number(first.y || 0) / 2),
+          isUseInnerHeight: true
+        };
+        props.auto = !!first.isAuto;
+        props.sliderList = files.filter(function (asset) { return asset.role === 'slide'; }).map(function (asset) {
+          return {
+            src: urlMap[asset.key] || '',
+            title: '',
+            url: '',
+            dialogTitleCover: '',
+            dialogPanelCover: '',
+            dialogCloseCover: '',
+            dialogHeight: '100',
+            dialogIsRepeat: false
+          };
+        });
+      } else if (node.type === 'imageRule') {
+        props.openImage = getRole('open');
+        props.closeImage = getRole('close');
+        props.defaultOpen = !(params.isClose === true);
+      }
+
+      (node.sourceItems || []).forEach(function (sourceItem) {
+        var txt = sourceItem.txtConfig;
+        if (txt && txt.ok) {
+          props = safeMerge(props, txt.props || {});
+          styles = safeMerge(styles, txt.styles || {});
+        }
+      });
+      return { props: props, styles: styles };
+    }
+
+    var specNodes = selected.map(function (node, index) {
+      var parentSelected = node.parentId && selectedById.has(node.parentId);
+      var converted = propsFor(node);
+      var entry = {
+        id: node.id,
+        componentKey: node.componentKey,
+        parentId: parentSelected ? node.parentId : null,
+        slotName: parentSelected ? (node.slotName || 'default') : null,
+        index: node.order === 9999 ? index : node.order,
+        mode: 'sparse',
+        aliasName: node.identity,
+        props: converted.props
+      };
+      if (Object.keys(converted.styles).length) entry.overrides = { data: { styles: converted.styles } };
+      return entry;
+    });
+    return {
+      version: '1.0.0',
+      mode: 'sparse',
+      roots: specNodes.filter(function (node) { return node.parentId == null; }).map(function (node) { return node.id; }),
+      nodes: specNodes
+    };
+  }
+
   var api = {
     version: VERSION,
     parseName: parseName,
     parseTabPath: parseTabPath,
     parseTextConfig: parseTextConfig,
-    parseFiles: parseFiles
+    parseFiles: parseFiles,
+    buildCandidateTree: buildCandidateTree,
+    buildLayerSpec: buildLayerSpec
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (global) global.GrootNamingParser = api;
@@ -1254,7 +1622,7 @@
     global.GrootModules = registry;
   }
   function registerCoreUtilities() {}
-  registerCoreUtilities.moduleVersion = '1.0.0';
+  registerCoreUtilities.moduleVersion = '1.1.0';
   registerCoreUtilities.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';
