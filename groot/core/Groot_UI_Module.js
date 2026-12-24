@@ -2,7 +2,7 @@
  * Stable GitHub path: groot/core/Groot_UI_Module.js
  * Owns native editor CSS overrides, Groot component icon font mapping,
  * JSON file drop import, eyedropper helpers and property input clear tools.
- * Workbench UI, property panels, layer tree and component logic remain in the bookmark script.
+ * Also provides a small draggable, non-modal cut-image candidate tree.
  */
 (function (global) {
   'use strict';
@@ -360,139 +360,84 @@
     var api = ctx.api;
     var $ = ctx.$;
     var layerSection = $('.gd-layer-section', api.ui.left);
-    var layerList = $('.gd-layer-list', api.ui.left);
-    if (!layerSection || !layerList) throw new Error('[Groot UI] 找不到图层栏，无法安装导入候选面板。');
+    if (!layerSection) throw new Error('[Groot UI] 找不到图层栏，无法安装导入候选面板。');
 
     api.ui.style.textContent += `
-      #gd-workbench-left .gd-layer-list[hidden] {display:none!important;}
-      #gd-workbench-left .gd-import-candidates {display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;background:#fff;}
-      #gd-workbench-left .gd-import-candidates[hidden] {display:none!important;}
-      #gd-workbench-left .gd-import-head {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;border-bottom:1px solid #edf0f3;}
-      #gd-workbench-left .gd-import-title {display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:#344052;}
-      #gd-workbench-left .gd-import-source {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aa2ad;font-size:10px;font-weight:400;}
-      #gd-workbench-left .gd-import-actions,#gd-workbench-left .gd-import-footer>div {display:flex;align-items:center;gap:5px;flex:0 0 auto;}
-      #gd-workbench-left .gd-import-actions button,#gd-workbench-left .gd-import-footer button {height:25px;padding:0 8px;border:1px solid #dce2ea;border-radius:4px;background:#fff;color:#526174;font-size:10px;cursor:pointer;white-space:nowrap;}
-      #gd-workbench-left .gd-import-actions button:hover,#gd-workbench-left .gd-import-footer button:hover:not(:disabled) {border-color:#9fc4f4;color:#2875c7;background:#f5f9ff;}
-      #gd-workbench-left .gd-import-summary {padding:7px 9px;border-bottom:1px solid #f0f2f5;color:#7b8795;font-size:10px;line-height:1.6;}
-      #gd-workbench-left .gd-import-summary strong {color:#3e4b5c;font-weight:600;}
-      #gd-workbench-left .gd-import-tree {flex:1;min-height:0;overflow:auto;padding:5px 6px 10px;}
-      #gd-workbench-left .gd-import-node {min-width:0;}
-      #gd-workbench-left .gd-import-row {display:flex;align-items:center;gap:5px;min-height:29px;padding:3px 5px;border-radius:4px;color:#465365;font-size:11px;}
-      #gd-workbench-left .gd-import-row:hover {background:#f5f8fc;}
-      #gd-workbench-left .gd-import-check {width:13px;height:13px;flex:0 0 13px;margin:0;accent-color:#3985e8;}
-      #gd-workbench-left .gd-import-toggle {width:15px;height:18px;flex:0 0 15px;padding:0;border:0;background:transparent;color:#8994a3;font-size:10px;cursor:pointer;}
-      #gd-workbench-left .gd-import-icon {width:17px;flex:0 0 17px;text-align:center;color:#718096;font-size:12px;}
-      #gd-workbench-left .gd-import-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;}
-      #gd-workbench-left .gd-import-type {flex:0 0 auto;padding:1px 5px;border-radius:8px;background:#f1f4f8;color:#7d8998;font-size:9px;}
-      #gd-workbench-left .gd-import-state {flex:0 0 auto;color:#25814d;font-size:9px;}
-      #gd-workbench-left .gd-import-state.is-warning {color:#c17a19;}
-      #gd-workbench-left .gd-import-state.is-error {color:#c03939;}
-      #gd-workbench-left .gd-import-children {padding-left:17px;border-left:1px solid #edf0f3;margin-left:11px;}
-      #gd-workbench-left .gd-import-children[hidden] {display:none!important;}
-      #gd-workbench-left .gd-import-json {max-height:42%;overflow:auto;margin:0;padding:8px;border-top:1px solid #e8edf3;background:#f7f9fc;color:#475569;font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;}
-      #gd-workbench-left .gd-import-json[hidden] {display:none!important;}
-      #gd-workbench-left .gd-import-footer {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 8px;border-top:1px solid #e9edf2;background:#fbfcfd;}
-      #gd-workbench-left .gd-import-status {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8490a0;font-size:10px;}
-      #gd-workbench-left .gd-import-footer button[data-import-action="prepare"] {background:#f5f9ff;border-color:#cbdcf2;color:#2868a8;}
-      #gd-workbench-left .gd-import-footer button[data-import-action="confirm"] {background:#3985e8;border-color:#3985e8;color:#fff;}
-      #gd-workbench-left .gd-import-footer button:disabled {opacity:.4;cursor:not-allowed;}
-      #gd-workbench-left .gd-import-empty {padding:24px 10px;text-align:center;color:#9aa2ad;font-size:11px;}
+      #gd-import-candidates {position:fixed;z-index:99999;display:flex;width:292px;max-width:calc(100vw - 16px);max-height:68vh;flex-direction:column;overflow:hidden;background:#fff;border:1px solid #d8dee8;border-radius:7px;box-shadow:0 8px 26px rgba(25,38,58,.18);color:#354052;font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;pointer-events:auto;}
+      #gd-import-candidates[hidden] {display:none!important;}
+      #gd-import-candidates .gd-import-head {display:flex;align-items:center;gap:8px;min-height:34px;padding:0 9px;border-bottom:1px solid #edf0f4;background:#fafbfd;cursor:move;user-select:none;touch-action:none;}
+      #gd-import-candidates .gd-import-title {flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:#344052;}
+      #gd-import-candidates .gd-import-source {margin-left:6px;color:#929baa;font-size:10px;font-weight:400;}
+      #gd-import-candidates .gd-import-close {width:22px;height:22px;padding:0;border:0;border-radius:4px;background:transparent;color:#8993a2;font-size:17px;line-height:20px;cursor:pointer;}
+      #gd-import-candidates .gd-import-close:hover {background:#eef2f7;color:#334155;}
+      #gd-import-candidates .gd-import-tree {min-height:48px;max-height:calc(68vh - 78px);overflow:auto;padding:5px 6px 7px;}
+      #gd-import-candidates .gd-import-node {min-width:0;}
+      #gd-import-candidates .gd-import-row {display:flex;align-items:center;gap:5px;min-height:25px;padding:2px 5px;border-radius:3px;color:#465365;font-size:11px;cursor:default;}
+      #gd-import-candidates .gd-import-row:hover {background:#f2f6fb;}
+      #gd-import-candidates .gd-import-row.is-active {background:#eaf2fc;color:#245d9b;}
+      #gd-import-candidates .gd-import-toggle {width:14px;height:18px;flex:0 0 14px;padding:0;border:0;background:transparent;color:#8994a3;font-size:10px;cursor:pointer;}
+      #gd-import-candidates .gd-import-toggle:disabled {cursor:default;opacity:.55;}
+      #gd-import-candidates .gd-import-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;}
+      #gd-import-candidates .gd-import-children {padding-left:15px;margin-left:11px;border-left:1px solid #edf0f3;}
+      #gd-import-candidates .gd-import-children[hidden] {display:none!important;}
+      #gd-import-candidates .gd-import-empty {padding:18px 8px;text-align:center;color:#9aa2ad;font-size:11px;}
+      #gd-import-candidates .gd-import-footer {display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;padding:4px 8px;border-top:1px solid #edf0f4;background:#fbfcfd;}
+      #gd-import-candidates .gd-import-status {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8792a1;font-size:10px;}
+      #gd-import-candidates .gd-import-run {height:25px;padding:0 12px;border:1px solid #347dcc;border-radius:4px;background:#3985e8;color:#fff;font-size:11px;cursor:pointer;white-space:nowrap;}
+      #gd-import-candidates .gd-import-run:disabled {opacity:.45;cursor:default;}
     `;
 
     var panel = document.createElement('div');
-    panel.className = 'gd-import-candidates';
+    panel.id = 'gd-import-candidates';
     panel.hidden = true;
     panel.innerHTML =
-      '<div class="gd-import-head"><div class="gd-import-title"><strong>导入候选</strong><span class="gd-import-source"></span></div>' +
-        '<div class="gd-import-actions"><button type="button" data-import-action="back">返回图层</button><button type="button" data-import-action="json">JSON</button></div></div>' +
-      '<div class="gd-import-summary"></div>' +
+      '<div class="gd-import-head"><div class="gd-import-title">切图预览<span class="gd-import-source"></span></div><button type="button" class="gd-import-close" title="关闭">×</button></div>' +
       '<div class="gd-import-tree"></div>' +
-      '<pre class="gd-import-json" hidden></pre>' +
-      '<div class="gd-import-footer"><span class="gd-import-status">等待检查候选组件</span><div><button type="button" data-import-action="prepare">上传并生成 JSON</button><button type="button" data-import-action="confirm" disabled>确认导入</button></div></div>';
-    layerSection.appendChild(panel);
+      '<div class="gd-import-footer"><span class="gd-import-status"></span><button type="button" class="gd-import-run" data-import-action="import">导入</button></div>';
+    document.body.appendChild(panel);
 
     var treeElement = $('.gd-import-tree', panel);
-    var summaryElement = $('.gd-import-summary', panel);
     var sourceElement = $('.gd-import-source', panel);
     var statusElement = $('.gd-import-status', panel);
-    var jsonElement = $('.gd-import-json', panel);
-    var prepareButton = $('[data-import-action="prepare"]', panel);
-    var confirmButton = $('[data-import-action="confirm"]', panel);
-    var nodeMap = new Map();
+    var importButton = $('.gd-import-run', panel);
+    var header = $('.gd-import-head', panel);
     var currentTree = null;
-    var currentSource = '';
-    var jsonSpec = null;
     var handlers = {};
+    var hasPosition = false;
+    var activeNodeId = null;
 
-    function setInclude(node, checked) {
-      node.include = !!checked && !!node.importable;
-      (node.children || []).forEach(function (child) { setInclude(child, checked); });
-    }
-
-    function iconFor(type) {
-      var icons = {
-        container: '▣', image: '▧', floatingImage: '▧', header: '▤', footer: '▤',
-        button: '▣', pag: '◈', video: '▶', carousel: '▥', imageRule: '▤',
-        richText: 'T', tabButton: '▦', tabBackground: '▧', subTabButton: '▦',
-        subTabBackground: '▧', tabContent: '▣', dialogBackground: '▣', dialogContent: '▧'
-      };
-      return icons[type] || '◇';
+    function placePanel() {
+      var rect = layerSection.getBoundingClientRect();
+      var width = Math.min(292, window.innerWidth - 16);
+      var left = rect.right + 12;
+      if (left + width > window.innerWidth - 8) left = Math.max(8, window.innerWidth - width - 8);
+      var top = Math.max(8, Math.min(rect.top + 24, window.innerHeight - 180));
+      panel.style.left = left + 'px';
+      panel.style.top = top + 'px';
+      hasPosition = true;
     }
 
     function renderNode(node) {
       var wrapper = document.createElement('div');
       wrapper.className = 'gd-import-node';
       wrapper.dataset.candidateId = node.id;
+
       var row = document.createElement('div');
       row.className = 'gd-import-row';
+      if (node.id === activeNodeId) row.classList.add('is-active');
+
       var hasChildren = !!(node.children && node.children.length);
       var toggle = document.createElement('button');
       toggle.type = 'button';
       toggle.className = 'gd-import-toggle';
-      toggle.textContent = hasChildren ? '▾' : '';
+      toggle.textContent = hasChildren ? '▾' : '·';
       toggle.disabled = !hasChildren;
       row.appendChild(toggle);
 
-      var check = document.createElement('input');
-      check.type = 'checkbox';
-      check.className = 'gd-import-check';
-      check.checked = !!node.include;
-      check.disabled = !node.importable;
-      check.setAttribute('aria-label', '导入 ' + node.label);
-      row.appendChild(check);
-
-      var icon = document.createElement('span');
-      icon.className = 'gd-import-icon';
-      icon.textContent = iconFor(node.type);
-      row.appendChild(icon);
-
       var label = document.createElement('span');
       label.className = 'gd-import-name';
-      label.textContent = node.label || (node.fileNames || []).join(', ');
-      label.title = (node.fileNames || []).join('\n');
+      label.textContent = node.label || node.identity || '';
       row.appendChild(label);
-
-      var type = document.createElement('span');
-      type.className = 'gd-import-type';
-      type.textContent = node.type;
-      row.appendChild(type);
-
-      var state = document.createElement('span');
-      state.className = 'gd-import-state';
-      if (!node.importable) {
-        state.classList.add('is-warning');
-        state.textContent = '待适配';
-        state.title = node.reason || '';
-      } else if (node.errors && node.errors.length) {
-        state.classList.add('is-error');
-        state.textContent = '错误 ' + node.errors.length;
-      } else if (node.warnings && node.warnings.length) {
-        state.classList.add('is-warning');
-        state.textContent = '提示 ' + node.warnings.length;
-      } else {
-        state.textContent = '可导入';
-      }
-      row.appendChild(state);
       wrapper.appendChild(row);
 
       if (hasChildren) {
@@ -500,120 +445,116 @@
         children.className = 'gd-import-children';
         node.children.forEach(function (child) { children.appendChild(renderNode(child)); });
         wrapper.appendChild(children);
-        toggle.addEventListener('click', function () {
+        toggle.addEventListener('click', function (event) {
+          event.stopPropagation();
           children.hidden = !children.hidden;
           toggle.textContent = children.hidden ? '▸' : '▾';
         });
       }
+
+      row.addEventListener('click', function () {
+        activeNodeId = node.id;
+        panel.querySelectorAll('.gd-import-row.is-active').forEach(function (element) {
+          element.classList.remove('is-active');
+        });
+        row.classList.add('is-active');
+      });
       return wrapper;
     }
 
     function render() {
-      nodeMap.clear();
-      (currentTree && currentTree.nodes || []).forEach(function (node) { nodeMap.set(node.id, node); });
       treeElement.innerHTML = '';
-      jsonElement.hidden = true;
-      jsonElement.textContent = '';
-      jsonSpec = null;
-      (currentTree && currentTree.roots || []).forEach(function (node) { treeElement.appendChild(renderNode(node)); });
+      (currentTree && currentTree.roots || []).forEach(function (node) {
+        treeElement.appendChild(renderNode(node));
+      });
       if (!(currentTree && currentTree.roots || []).length) {
         var empty = document.createElement('div');
         empty.className = 'gd-import-empty';
-        empty.textContent = '没有识别到可展示的候选组件。';
+        empty.textContent = '没有可显示的节点';
         treeElement.appendChild(empty);
       }
-
-      var stats = currentTree && currentTree.stats || {};
-      summaryElement.textContent = '';
-      var summary = document.createElement('span');
-      summary.innerHTML = '<strong>' + Number(stats.total || 0) + '</strong> 个候选 · <strong>' +
-        Number(stats.importable || 0) + '</strong> 个可导入 · <strong>' +
-        Number(stats.unsupported || 0) + '</strong> 个待适配';
-      summaryElement.appendChild(summary);
-      if (currentTree && currentTree.errors && currentTree.errors.length) {
-        var errors = document.createElement('div');
-        errors.style.color = '#c03939';
-        errors.textContent = '解析错误：' + currentTree.errors.slice(0, 3).join('；');
-        summaryElement.appendChild(errors);
-      }
-      if (currentTree && currentTree.warnings && currentTree.warnings.length) {
-        var warnings = document.createElement('div');
-        warnings.style.color = '#b7791f';
-        warnings.textContent = '解析提示：' + currentTree.warnings.slice(0, 3).join('；');
-        summaryElement.appendChild(warnings);
-      }
-      var selectedCount = (currentTree && currentTree.nodes || []).filter(function (node) {
-        return node.importable && node.include !== false;
-      }).length;
-      prepareButton.disabled = selectedCount === 0;
-      confirmButton.disabled = true;
+      var count = currentTree && currentTree.stats ? Number(currentTree.stats.total || 0) : 0;
+      setStatus(count ? count + ' 个节点' : '');
+      importButton.disabled = !(currentTree && (currentTree.nodes || []).some(function (node) {
+        return !!node.importable;
+      }));
     }
 
-    treeElement.addEventListener('change', function (event) {
-      var checkbox = event.target;
-      if (!checkbox || !checkbox.classList || !checkbox.classList.contains('gd-import-check')) return;
-      var wrapper = checkbox.closest('.gd-import-node');
-      var node = wrapper && nodeMap.get(wrapper.dataset.candidateId);
-      if (!node || !node.importable) return;
-      setInclude(node, checkbox.checked);
-      render();
-      if (typeof handlers.onSelectionChange === 'function') handlers.onSelectionChange(currentTree);
-    });
-
-    panel.addEventListener('click', function (event) {
-      var button = event.target && event.target.closest && event.target.closest('[data-import-action]');
-      if (!button) return;
-      var action = button.dataset.importAction;
-      if (action === 'back') {
-        hide();
-      } else if (action === 'json') {
-        if (!jsonSpec) {
-          setStatus('请先上传资源并生成 JSON。');
-          return;
-        }
-        jsonElement.hidden = !jsonElement.hidden;
-        jsonElement.textContent = jsonElement.hidden ? '' : JSON.stringify(jsonSpec, null, 2);
-      } else if (action === 'prepare' && typeof handlers.onPrepare === 'function') {
-        handlers.onPrepare();
-      } else if (action === 'confirm' && typeof handlers.onConfirm === 'function') {
-        handlers.onConfirm();
-      }
-    });
+    function setStatus(message, isError) {
+      statusElement.textContent = String(message || '');
+      statusElement.style.color = isError ? '#c03939' : '#8792a1';
+    }
 
     function show(tree, source) {
       currentTree = tree;
-      currentSource = source || '';
-      sourceElement.textContent = currentSource;
+      activeNodeId = null;
+      sourceElement.textContent = source ? ' · ' + source : '';
       panel.hidden = false;
-      layerList.hidden = true;
+      if (!hasPosition) placePanel();
       render();
-      setStatus('检查候选组件，勾选需要导入的项目。');
     }
+
     function hide() {
       panel.hidden = true;
-      layerList.hidden = false;
     }
-    function setStatus(message, isError) {
-      statusElement.textContent = String(message || '');
-      statusElement.style.color = isError ? '#c03939' : '#8490a0';
+
+    function setImportDisabled(disabled) {
+      importButton.disabled = !!disabled;
     }
-    function setPrepareDisabled(disabled) { prepareButton.disabled = !!disabled; }
-    function setConfirmDisabled(disabled) { confirmButton.disabled = !!disabled; }
-    function setJson(spec) {
-      jsonSpec = spec || null;
-      jsonElement.textContent = jsonSpec ? JSON.stringify(jsonSpec, null, 2) : '';
-      jsonElement.hidden = true;
+
+    function setHandlers(next) {
+      handlers = next || {};
     }
-    function hideJson() {
-      jsonSpec = null;
-      jsonElement.textContent = '';
-      jsonElement.hidden = true;
+
+    panel.addEventListener('click', function (event) {
+      if (event.target.closest('.gd-import-close')) {
+        hide();
+        return;
+      }
+      var button = event.target.closest('[data-import-action="import"]');
+      if (button && typeof handlers.onImport === 'function') handlers.onImport();
+    });
+
+    panel.addEventListener('pointerdown', function (event) {
+      event.stopPropagation();
+    });
+    panel.addEventListener('click', function (event) {
+      event.stopPropagation();
+    });
+
+    var dragState = null;
+    header.addEventListener('pointerdown', function (event) {
+      if (event.target.closest('button')) return;
+      var rect = panel.getBoundingClientRect();
+      dragState = {
+        pointerId: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        left: rect.left,
+        top: rect.top
+      };
+      if (header.setPointerCapture) header.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    });
+    header.addEventListener('pointermove', function (event) {
+      if (!dragState || dragState.pointerId !== event.pointerId) return;
+      var left = dragState.left + event.clientX - dragState.x;
+      var top = dragState.top + event.clientY - dragState.y;
+      var maxLeft = Math.max(8, window.innerWidth - panel.offsetWidth - 8);
+      var maxTop = Math.max(8, window.innerHeight - 70);
+      panel.style.left = Math.max(8, Math.min(left, maxLeft)) + 'px';
+      panel.style.top = Math.max(8, Math.min(top, maxTop)) + 'px';
+    });
+    function endDrag(event) {
+      if (!dragState || dragState.pointerId !== event.pointerId) return;
+      dragState = null;
     }
-    function setHandlers(next) { handlers = next || {}; }
+    header.addEventListener('pointerup', endDrag);
+    header.addEventListener('pointercancel', endDrag);
+
     function destroy() {
       panel.remove();
       currentTree = null;
-      nodeMap.clear();
       handlers = {};
     }
 
@@ -621,10 +562,7 @@
       show: show,
       hide: hide,
       setStatus: setStatus,
-      setPrepareDisabled: setPrepareDisabled,
-      setConfirmDisabled: setConfirmDisabled,
-      setJson: setJson,
-      hideJson: hideJson,
+      setImportDisabled: setImportDisabled,
       setHandlers: setHandlers,
       destroy: destroy
     };
@@ -644,7 +582,7 @@
     };
   }
 
-  installGrootUI.moduleVersion = '1.1.0';
+  installGrootUI.moduleVersion = '1.1.1';
   installGrootUI.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';
