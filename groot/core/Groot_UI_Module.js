@@ -355,15 +355,296 @@
   }
 
 
+
+  function installImportCandidatePanel(ctx) {
+    var api = ctx.api;
+    var $ = ctx.$;
+    var layerSection = $('.gd-layer-section', api.ui.left);
+    var layerList = $('.gd-layer-list', api.ui.left);
+    if (!layerSection || !layerList) throw new Error('[Groot UI] 找不到图层栏，无法安装导入候选面板。');
+
+    api.ui.style.textContent += `
+      #gd-workbench-left .gd-layer-list[hidden] {display:none!important;}
+      #gd-workbench-left .gd-import-candidates {display:flex;flex:1;min-height:0;flex-direction:column;overflow:hidden;background:#fff;}
+      #gd-workbench-left .gd-import-candidates[hidden] {display:none!important;}
+      #gd-workbench-left .gd-import-head {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 9px;border-bottom:1px solid #edf0f3;}
+      #gd-workbench-left .gd-import-title {display:flex;align-items:center;gap:7px;min-width:0;font-size:12px;color:#344052;}
+      #gd-workbench-left .gd-import-source {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9aa2ad;font-size:10px;font-weight:400;}
+      #gd-workbench-left .gd-import-actions,#gd-workbench-left .gd-import-footer>div {display:flex;align-items:center;gap:5px;flex:0 0 auto;}
+      #gd-workbench-left .gd-import-actions button,#gd-workbench-left .gd-import-footer button {height:25px;padding:0 8px;border:1px solid #dce2ea;border-radius:4px;background:#fff;color:#526174;font-size:10px;cursor:pointer;white-space:nowrap;}
+      #gd-workbench-left .gd-import-actions button:hover,#gd-workbench-left .gd-import-footer button:hover:not(:disabled) {border-color:#9fc4f4;color:#2875c7;background:#f5f9ff;}
+      #gd-workbench-left .gd-import-summary {padding:7px 9px;border-bottom:1px solid #f0f2f5;color:#7b8795;font-size:10px;line-height:1.6;}
+      #gd-workbench-left .gd-import-summary strong {color:#3e4b5c;font-weight:600;}
+      #gd-workbench-left .gd-import-tree {flex:1;min-height:0;overflow:auto;padding:5px 6px 10px;}
+      #gd-workbench-left .gd-import-node {min-width:0;}
+      #gd-workbench-left .gd-import-row {display:flex;align-items:center;gap:5px;min-height:29px;padding:3px 5px;border-radius:4px;color:#465365;font-size:11px;}
+      #gd-workbench-left .gd-import-row:hover {background:#f5f8fc;}
+      #gd-workbench-left .gd-import-check {width:13px;height:13px;flex:0 0 13px;margin:0;accent-color:#3985e8;}
+      #gd-workbench-left .gd-import-toggle {width:15px;height:18px;flex:0 0 15px;padding:0;border:0;background:transparent;color:#8994a3;font-size:10px;cursor:pointer;}
+      #gd-workbench-left .gd-import-icon {width:17px;flex:0 0 17px;text-align:center;color:#718096;font-size:12px;}
+      #gd-workbench-left .gd-import-name {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;}
+      #gd-workbench-left .gd-import-type {flex:0 0 auto;padding:1px 5px;border-radius:8px;background:#f1f4f8;color:#7d8998;font-size:9px;}
+      #gd-workbench-left .gd-import-state {flex:0 0 auto;color:#25814d;font-size:9px;}
+      #gd-workbench-left .gd-import-state.is-warning {color:#c17a19;}
+      #gd-workbench-left .gd-import-state.is-error {color:#c03939;}
+      #gd-workbench-left .gd-import-children {padding-left:17px;border-left:1px solid #edf0f3;margin-left:11px;}
+      #gd-workbench-left .gd-import-children[hidden] {display:none!important;}
+      #gd-workbench-left .gd-import-json {max-height:42%;overflow:auto;margin:0;padding:8px;border-top:1px solid #e8edf3;background:#f7f9fc;color:#475569;font:10px/1.45 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;word-break:break-word;}
+      #gd-workbench-left .gd-import-json[hidden] {display:none!important;}
+      #gd-workbench-left .gd-import-footer {display:flex;align-items:center;justify-content:space-between;gap:6px;padding:7px 8px;border-top:1px solid #e9edf2;background:#fbfcfd;}
+      #gd-workbench-left .gd-import-status {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8490a0;font-size:10px;}
+      #gd-workbench-left .gd-import-footer button[data-import-action="prepare"] {background:#f5f9ff;border-color:#cbdcf2;color:#2868a8;}
+      #gd-workbench-left .gd-import-footer button[data-import-action="confirm"] {background:#3985e8;border-color:#3985e8;color:#fff;}
+      #gd-workbench-left .gd-import-footer button:disabled {opacity:.4;cursor:not-allowed;}
+      #gd-workbench-left .gd-import-empty {padding:24px 10px;text-align:center;color:#9aa2ad;font-size:11px;}
+    `;
+
+    var panel = document.createElement('div');
+    panel.className = 'gd-import-candidates';
+    panel.hidden = true;
+    panel.innerHTML =
+      '<div class="gd-import-head"><div class="gd-import-title"><strong>导入候选</strong><span class="gd-import-source"></span></div>' +
+        '<div class="gd-import-actions"><button type="button" data-import-action="back">返回图层</button><button type="button" data-import-action="json">JSON</button></div></div>' +
+      '<div class="gd-import-summary"></div>' +
+      '<div class="gd-import-tree"></div>' +
+      '<pre class="gd-import-json" hidden></pre>' +
+      '<div class="gd-import-footer"><span class="gd-import-status">等待检查候选组件</span><div><button type="button" data-import-action="prepare">上传并生成 JSON</button><button type="button" data-import-action="confirm" disabled>确认导入</button></div></div>';
+    layerSection.appendChild(panel);
+
+    var treeElement = $('.gd-import-tree', panel);
+    var summaryElement = $('.gd-import-summary', panel);
+    var sourceElement = $('.gd-import-source', panel);
+    var statusElement = $('.gd-import-status', panel);
+    var jsonElement = $('.gd-import-json', panel);
+    var prepareButton = $('[data-import-action="prepare"]', panel);
+    var confirmButton = $('[data-import-action="confirm"]', panel);
+    var nodeMap = new Map();
+    var currentTree = null;
+    var currentSource = '';
+    var jsonSpec = null;
+    var handlers = {};
+
+    function setInclude(node, checked) {
+      node.include = !!checked && !!node.importable;
+      (node.children || []).forEach(function (child) { setInclude(child, checked); });
+    }
+
+    function iconFor(type) {
+      var icons = {
+        container: '▣', image: '▧', floatingImage: '▧', header: '▤', footer: '▤',
+        button: '▣', pag: '◈', video: '▶', carousel: '▥', imageRule: '▤',
+        richText: 'T', tabButton: '▦', tabBackground: '▧', subTabButton: '▦',
+        subTabBackground: '▧', tabContent: '▣', dialogBackground: '▣', dialogContent: '▧'
+      };
+      return icons[type] || '◇';
+    }
+
+    function renderNode(node) {
+      var wrapper = document.createElement('div');
+      wrapper.className = 'gd-import-node';
+      wrapper.dataset.candidateId = node.id;
+      var row = document.createElement('div');
+      row.className = 'gd-import-row';
+      var hasChildren = !!(node.children && node.children.length);
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'gd-import-toggle';
+      toggle.textContent = hasChildren ? '▾' : '';
+      toggle.disabled = !hasChildren;
+      row.appendChild(toggle);
+
+      var check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'gd-import-check';
+      check.checked = !!node.include;
+      check.disabled = !node.importable;
+      check.setAttribute('aria-label', '导入 ' + node.label);
+      row.appendChild(check);
+
+      var icon = document.createElement('span');
+      icon.className = 'gd-import-icon';
+      icon.textContent = iconFor(node.type);
+      row.appendChild(icon);
+
+      var label = document.createElement('span');
+      label.className = 'gd-import-name';
+      label.textContent = node.label || (node.fileNames || []).join(', ');
+      label.title = (node.fileNames || []).join('\n');
+      row.appendChild(label);
+
+      var type = document.createElement('span');
+      type.className = 'gd-import-type';
+      type.textContent = node.type;
+      row.appendChild(type);
+
+      var state = document.createElement('span');
+      state.className = 'gd-import-state';
+      if (!node.importable) {
+        state.classList.add('is-warning');
+        state.textContent = '待适配';
+        state.title = node.reason || '';
+      } else if (node.errors && node.errors.length) {
+        state.classList.add('is-error');
+        state.textContent = '错误 ' + node.errors.length;
+      } else if (node.warnings && node.warnings.length) {
+        state.classList.add('is-warning');
+        state.textContent = '提示 ' + node.warnings.length;
+      } else {
+        state.textContent = '可导入';
+      }
+      row.appendChild(state);
+      wrapper.appendChild(row);
+
+      if (hasChildren) {
+        var children = document.createElement('div');
+        children.className = 'gd-import-children';
+        node.children.forEach(function (child) { children.appendChild(renderNode(child)); });
+        wrapper.appendChild(children);
+        toggle.addEventListener('click', function () {
+          children.hidden = !children.hidden;
+          toggle.textContent = children.hidden ? '▸' : '▾';
+        });
+      }
+      return wrapper;
+    }
+
+    function render() {
+      nodeMap.clear();
+      (currentTree && currentTree.nodes || []).forEach(function (node) { nodeMap.set(node.id, node); });
+      treeElement.innerHTML = '';
+      jsonElement.hidden = true;
+      jsonElement.textContent = '';
+      jsonSpec = null;
+      (currentTree && currentTree.roots || []).forEach(function (node) { treeElement.appendChild(renderNode(node)); });
+      if (!(currentTree && currentTree.roots || []).length) {
+        var empty = document.createElement('div');
+        empty.className = 'gd-import-empty';
+        empty.textContent = '没有识别到可展示的候选组件。';
+        treeElement.appendChild(empty);
+      }
+
+      var stats = currentTree && currentTree.stats || {};
+      summaryElement.textContent = '';
+      var summary = document.createElement('span');
+      summary.innerHTML = '<strong>' + Number(stats.total || 0) + '</strong> 个候选 · <strong>' +
+        Number(stats.importable || 0) + '</strong> 个可导入 · <strong>' +
+        Number(stats.unsupported || 0) + '</strong> 个待适配';
+      summaryElement.appendChild(summary);
+      if (currentTree && currentTree.errors && currentTree.errors.length) {
+        var errors = document.createElement('div');
+        errors.style.color = '#c03939';
+        errors.textContent = '解析错误：' + currentTree.errors.slice(0, 3).join('；');
+        summaryElement.appendChild(errors);
+      }
+      if (currentTree && currentTree.warnings && currentTree.warnings.length) {
+        var warnings = document.createElement('div');
+        warnings.style.color = '#b7791f';
+        warnings.textContent = '解析提示：' + currentTree.warnings.slice(0, 3).join('；');
+        summaryElement.appendChild(warnings);
+      }
+      var selectedCount = (currentTree && currentTree.nodes || []).filter(function (node) {
+        return node.importable && node.include !== false;
+      }).length;
+      prepareButton.disabled = selectedCount === 0;
+      confirmButton.disabled = true;
+    }
+
+    treeElement.addEventListener('change', function (event) {
+      var checkbox = event.target;
+      if (!checkbox || !checkbox.classList || !checkbox.classList.contains('gd-import-check')) return;
+      var wrapper = checkbox.closest('.gd-import-node');
+      var node = wrapper && nodeMap.get(wrapper.dataset.candidateId);
+      if (!node || !node.importable) return;
+      setInclude(node, checkbox.checked);
+      render();
+      if (typeof handlers.onSelectionChange === 'function') handlers.onSelectionChange(currentTree);
+    });
+
+    panel.addEventListener('click', function (event) {
+      var button = event.target && event.target.closest && event.target.closest('[data-import-action]');
+      if (!button) return;
+      var action = button.dataset.importAction;
+      if (action === 'back') {
+        hide();
+      } else if (action === 'json') {
+        if (!jsonSpec) {
+          setStatus('请先上传资源并生成 JSON。');
+          return;
+        }
+        jsonElement.hidden = !jsonElement.hidden;
+        jsonElement.textContent = jsonElement.hidden ? '' : JSON.stringify(jsonSpec, null, 2);
+      } else if (action === 'prepare' && typeof handlers.onPrepare === 'function') {
+        handlers.onPrepare();
+      } else if (action === 'confirm' && typeof handlers.onConfirm === 'function') {
+        handlers.onConfirm();
+      }
+    });
+
+    function show(tree, source) {
+      currentTree = tree;
+      currentSource = source || '';
+      sourceElement.textContent = currentSource;
+      panel.hidden = false;
+      layerList.hidden = true;
+      render();
+      setStatus('检查候选组件，勾选需要导入的项目。');
+    }
+    function hide() {
+      panel.hidden = true;
+      layerList.hidden = false;
+    }
+    function setStatus(message, isError) {
+      statusElement.textContent = String(message || '');
+      statusElement.style.color = isError ? '#c03939' : '#8490a0';
+    }
+    function setPrepareDisabled(disabled) { prepareButton.disabled = !!disabled; }
+    function setConfirmDisabled(disabled) { confirmButton.disabled = !!disabled; }
+    function setJson(spec) {
+      jsonSpec = spec || null;
+      jsonElement.textContent = jsonSpec ? JSON.stringify(jsonSpec, null, 2) : '';
+      jsonElement.hidden = true;
+    }
+    function hideJson() {
+      jsonSpec = null;
+      jsonElement.textContent = '';
+      jsonElement.hidden = true;
+    }
+    function setHandlers(next) { handlers = next || {}; }
+    function destroy() {
+      panel.remove();
+      currentTree = null;
+      nodeMap.clear();
+      handlers = {};
+    }
+
+    return {
+      show: show,
+      hide: hide,
+      setStatus: setStatus,
+      setPrepareDisabled: setPrepareDisabled,
+      setConfirmDisabled: setConfirmDisabled,
+      setJson: setJson,
+      hideJson: hideJson,
+      setHandlers: setHandlers,
+      destroy: destroy
+    };
+  }
+
   function installGrootUI(ctx) {
     if (!ctx || !ctx.api || typeof ctx.$ !== 'function' || typeof ctx.$$ !== 'function') {
       throw new Error('[Groot UI] Missing required workbench context.');
     }
     installNativeOptimization(ctx.api);
-    return installLegacyHelpers(ctx);
+    var cleanupLegacy = installLegacyHelpers(ctx);
+    var candidatePanel = installImportCandidatePanel(ctx);
+    ctx.api.importPanel = candidatePanel;
+    return function () {
+      try { candidatePanel.destroy(); } catch (_) {}
+      if (typeof cleanupLegacy === 'function') cleanupLegacy();
+    };
   }
 
-  installGrootUI.moduleVersion = '1.0.0';
+  installGrootUI.moduleVersion = '1.1.0';
   installGrootUI.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';
