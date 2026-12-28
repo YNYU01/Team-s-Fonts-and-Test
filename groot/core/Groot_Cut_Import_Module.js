@@ -1481,14 +1481,13 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.6.0";
+  const VERSION = "2.7.0";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
   const PANEL_ID = "groot-cut-import-panel";
   const MODULE_URL = document.currentScript && document.currentScript.src || "";
   let outsidePointerHandler = null;
-  let candidateCrossFileClipboard = null;
   const previousImporter = global.GrootCutImport || global.GrootCutImportTest;
   if (previousImporter && typeof previousImporter.dispose === "function") previousImporter.dispose();
   const TYPE_BY_GROOT_KEY = {};
@@ -1988,7 +1987,7 @@ class grootComponent {
         pageRow.append(pageTwist, pageIcon, pageLabel, pageCount);
         pageRow.title = "页面 " + page.path;
         pageRow.addEventListener("click", () => { const panel = host.getRootNode(); const ev = new CustomEvent("gd-page-select", { bubbles:true, composed:true, detail:{ path:page.path } }); host.dispatchEvent(ev); });
-        const pageChildren = document.createElement("div"); pageChildren.className = "gd-layer-children"; pageChildren.hidden = pageCollapsed;
+        const pageChildren = document.createElement("div"); pageChildren.className = "gd-layer-children gd-page-children"; pageChildren.hidden = pageCollapsed;
         pageTwist.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); if (collapsedIds.has(pageId)) collapsedIds.delete(pageId); else collapsedIds.add(pageId); pageChildren.hidden = collapsedIds.has(pageId); pageTwist.textContent = pageChildren.hidden ? "▸" : "▾"; pageTwist.setAttribute("aria-expanded", String(!pageChildren.hidden)); });
         pageWrap.append(pageRow, pageChildren); host.appendChild(pageWrap);
         const pageNodes = new Set((page.nodeIds || []).map(String));
@@ -2160,7 +2159,7 @@ class grootComponent {
         .progress-bar{height:100%;width:0;background:#3985e8;transition:width .12s}
         .status{min-height:16px;margin-top:5px;color:#8a95a3;font-size:11px}
         input[type=file]{display:none}
-        .gd-page-row{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:30px;padding:3px 7px;background:#f3f6fa;border-bottom:1px solid #e8edf3;color:#334155;font-weight:650}.gd-page-tree-icon{color:#71839b}.gd-page-tree-count{margin-left:auto;color:#98a2b1;font-size:10px;font-weight:400}.gd-page-node{margin-bottom:4px}.gd-page-row .gd-layer-twist{flex:0 0 18px;width:18px;border:0;background:transparent;color:#718096;cursor:pointer}
+        .gd-page-row{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:30px;padding:3px 7px;background:#f3f6fa;border-bottom:1px solid #e8edf3;color:#334155;font-weight:650}.gd-page-tree-icon{color:#71839b}.gd-page-tree-count{margin-left:auto;color:#98a2b1;font-size:10px;font-weight:400}.gd-page-node{margin-bottom:4px}.gd-page-children{margin-left:18px;padding-left:7px;border-left:1px solid #e3e8ef}.gd-page-row .gd-layer-twist{flex:0 0 18px;width:18px;border:0;background:transparent;color:#718096;cursor:pointer}
         .tree{flex:1;min-height:0;overflow:auto;overflow-x:hidden;padding:3px 7px 8px;background:#fff;border:0;scrollbar-width:none;-ms-overflow-style:none}
         .tree::-webkit-scrollbar{display:none;width:0;height:0}
         .gd-layer-node{min-width:0;width:100%;position:relative}
@@ -2368,60 +2367,7 @@ class grootComponent {
       if (!selectedIds.size) return null;
       return selectedSubtreeSpec(data.nativeSpec, selectedIds);
     }
-    function copySelected() {
-      const data = active();
-      if (replacingProject || !data || !data.uploadFinished || !selectedIds.size) return false;
-      const spec = selectedSpec();
-      if (!spec || !spec.nodes.length) return false;
-      const workbench = getWorkbench();
-      if (typeof workbench.setCandidateLayerClipboard !== "function") throw new Error("当前书签脚本未提供候选抽象树剪贴板，请先更新到 v0.6.1-alpha.5。");
-      const result = workbench.setCandidateLayerClipboard(spec);
-      candidateCrossFileClipboard = clone(spec);
-      candidateCrossFileClipboard.sourceDatasetId = data.id;
-      $("#uploadStatus").textContent = "已复制 " + result.nodeCount + " 个节点 · 可粘贴到其他候选文件或实际图层树";
-      return true;
-    }
-    function insertSelected() {
-      const data = active();
-      if (replacingProject || !data || !data.uploadFinished || !selectedIds.size) return;
-      const spec = selectedSpec();
-      if (!spec || !spec.nodes.length) return;
-      const workbench = getWorkbench();
-      if (typeof workbench.insertLayerTree !== "function") throw new Error("当前书签脚本未提供抽象树插入接口。");
-      const result = workbench.insertLayerTree(spec, {});
-      if (typeof workbench.refresh === "function") workbench.refresh();
-      $("#uploadStatus").textContent = "已插入 " + result.roots.length + " 个根组件";
-    }
-    function pasteCandidateIntoActive() {
-      const data = active();
-      if (!candidateCrossFileClipboard || !data || !data.uploadFinished || replacingProject) return false;
-      if (candidateCrossFileClipboard.sourceDatasetId === data.id) return false;
-      const source = candidateCrossFileClipboard;
-      const idMap = new Map();
-      source.nodes.forEach((node, index) => idMap.set(String(node.id), "xcopy_" + Date.now() + "_" + index + "_" + Math.floor(Math.random() * 10000)));
-      const pagePaths = (data.nativeSpec.pageGroups || []).map(page => page.path);
-      const targetPage = data.activePagePath && pagePaths.includes(data.activePagePath) ? data.activePagePath : (pagePaths[0] || "/home");
-      const sourceRoots = new Set((source.roots || []).map(String));
-      const copies = source.nodes.map(node => {
-        const copy = clone(node);
-        copy.id = idMap.get(String(node.id));
-        copy.pagePath = targetPage;
-        copy.parentId = sourceRoots.has(String(node.id)) ? null : (node.parentId == null ? null : idMap.get(String(node.parentId)) || null);
-        return copy;
-      });
-      data.nativeSpec.nodes.push.apply(data.nativeSpec.nodes, copies);
-      const targetPageGroup = (data.nativeSpec.pageGroups || []).find(page => page.path === targetPage);
-      if (targetPageGroup) {
-        copies.filter(node => node.parentId == null).forEach(node => { targetPageGroup.nodeIds.push(node.id); targetPageGroup.roots.push(node.id); });
-        targetPageGroup.count += copies.length;
-      } else {
-        data.nativeSpec.pageGroups = [{ id:"page:"+targetPage, path:targetPage, title:targetPage, nodeIds:copies.map(node=>node.id), roots:copies.filter(node=>node.parentId==null).map(node=>node.id), count:copies.length }];
-      }
-      selectedIds.clear(); (source.roots || []).forEach(id => { const mapped=idMap.get(String(id)); if(mapped) selectedIds.add(mapped); });
-      renderDataset(true);
-      $("#uploadStatus").textContent = "已从其他候选文件粘贴 " + copies.length + " 个组件到 " + targetPage;
-      return true;
-    }
+    // 候选树保持只读：不提供复制/粘贴剪贴板。候选节点仅允许预览、选择及拖拽/插入。
     async function replaceProject() {
       const data = active();
       if (!canReplaceDataset(data)) throw new Error(data && data.nativeSpec && data.nativeSpec.pageGroups && data.nativeSpec.pageGroups.length > 1 ? "该候选集包含多个页面，当前版本支持按页面查看、选择、拖拽及插入组件；整工程多页面覆盖接口尚未接通。" : "覆盖项目要求候选集上传无失败、处理完成，且包含唯一的 groot-div 根容器。");
@@ -2464,15 +2410,10 @@ class grootComponent {
         function fold(id){if(visited.has(id))return;visited.add(id);const kids=children.get(id)||[];if(kids.length)collapsed.add(id);kids.forEach(fold);}
         (selectedIds.size?Array.from(selectedIds):nodes.map(node=>String(node.id))).forEach(fold);
         renderDataset(true);
-      } else if ((event.ctrlKey || event.metaKey) && key === "v" && !editing) {
-        if (pasteCandidateIntoActive()) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if ((event.ctrlKey || event.metaKey) && key === "a" && !editing) {
         const data = active(); if (!data || !data.uploadFinished) return;
         event.preventDefault(); data.nativeSpec.nodes.forEach(node => selectedIds.add(String(node.id)));
         paintCandidateSelection(); updateActions();
-      } else if ((event.ctrlKey || event.metaKey) && key === "c" && !editing) {
-        event.preventDefault();
-        try { copySelected(); } catch (error) { $("#uploadStatus").textContent = error.message || String(error); console.error(error); }
       } else if (event.key === "Escape" && !editing) {
         selectedIds.clear(); paintCandidateSelection(); updateActions();
       }
@@ -2522,7 +2463,6 @@ class grootComponent {
     dispose() {
       if (outsidePointerHandler) document.removeEventListener("pointerdown", outsidePointerHandler, true);
       outsidePointerHandler = null;
-      candidateCrossFileClipboard = null;
       const host = document.getElementById(PANEL_ID);
       if (host) host.remove();
       if (global.GrootCutImport === cutImportModule) delete global.GrootCutImport;
