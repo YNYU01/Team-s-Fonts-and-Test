@@ -1481,7 +1481,7 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.7.0";
+  const VERSION = "2.7.1";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
@@ -1589,7 +1589,7 @@ class grootComponent {
         Object.keys(staticProps).forEach(key => params.push({ path: ["data", "propsData", "static", key], op: "set", value: clone(staticProps[key]) }));
         Object.keys(styles).forEach(key => params.push({ path: ["data", "styles", key], op: "set", value: clone(styles[key]) }));
         return {
-          id: pagePrefix + "node_" + String(index + 1).padStart(4, "0"), pagePath,
+          id: pagePrefix + "node_" + String(index + 1).padStart(4, "0"), pagePath, sourceKey: String(comp.key),
           type, componentKey: comp.grootKey,
           nativeRecord: (function () {
             const record = clone(comp);
@@ -1618,7 +1618,10 @@ class grootComponent {
       });
       const nodeIds = pageNodes.map(node => node.id);
       const roots = pageNodes.filter(node => !node.relation.parentId).map(node => node.id);
-      pageGroups.push({ id: "page:" + pagePath, path: pagePath, title: pagePath, nodeIds, roots, count: pageNodes.length });
+      const page = pageInfo.pages[pagePath];
+      pageGroups.push({ id: "page:" + pagePath, path: pagePath, title: pagePath, nodeIds, roots, count: pageNodes.length,
+        globalData: page.globalData == null ? null : clone(page.globalData),
+        grootEventRelation: page.grootEventRelation == null ? null : clone(page.grootEventRelation) });
       abstractNodes.push.apply(abstractNodes, pageNodes);
     });
     return {
@@ -1697,6 +1700,7 @@ class grootComponent {
       return {
         id: node.id,
         pagePath: node.pagePath || "/home",
+        sourceKey: node.sourceKey,
         componentKey,
         parentId: relation.parentId || null,
         slotName: relation.slot || null,
@@ -1745,9 +1749,21 @@ class grootComponent {
     const sourceNodes = nativeSpec && Array.isArray(nativeSpec.nodes) ? nativeSpec.nodes : [];
     const selected = new Set(Array.from(selectedIds || []).map(String));
     const byId = new Map(sourceNodes.map(node => [String(node.id), node]));
-    /* 根节点是“被选中且父节点未被选中”的节点；不要求它原本就是整棵树的根。 */
-    const roots = sourceNodes.filter(node => selected.has(String(node.id)) &&
-      (node.parentId == null || !selected.has(String(node.parentId))));
+    /* 选中祖先时，其完整子树已包含后代，避免重复复制或把后代错误提升为根。 */
+    const roots = sourceNodes.filter(node => {
+      const id = String(node.id);
+      if (!selected.has(id)) return false;
+      let parent = node.parentId;
+      const visited = new Set([id]);
+      while (parent != null) {
+        const pid = String(parent);
+        if (visited.has(pid) || selected.has(pid)) return false;
+        visited.add(pid);
+        const record = byId.get(pid);
+        parent = record ? record.parentId : null;
+      }
+      return true;
+    });
     const keep = new Set();
     function visit(id) {
       id = String(id);
@@ -1770,6 +1786,10 @@ class grootComponent {
 
   function instantiateIntoEditor(spec, destination) {
     const api = getWorkbench();
+    if (destination && destination.mode === "replace-project-pages") {
+      if (typeof api.replaceProjectPages !== "function") throw new Error("书签脚本没有整工程覆盖接口，请更新。");
+      return api.replaceProjectPages(spec, { onProgress: destination.onProgress });
+    }
     if (destination && destination.mode === "replace-current-root") {
       if (typeof api.replaceCurrentRootContents !== "function") {
         throw new Error("当前书签脚本尚未提供 replaceCurrentRootContents 覆盖接口。请先更新书签脚本；不会退化成插入，避免误操作当前项目。");
@@ -1794,13 +1814,16 @@ class grootComponent {
 
   async function processFiles(files, selectedJsonFile) {
     const jsonFile = selectedJsonFile || files.find(item => /\.json$/i.test(item.name));
-    let originalPageInfo;
+    let originalPageInfo, isProjectJson = false;
     if (jsonFile) {
       const parsed = JSON.parse(await jsonFile.file.text());
       const hasAnyPageSetting = parsed && parsed.pages && typeof parsed.pages === "object" &&
         Object.keys(parsed.pages).some(path => parsed.pages[path] && parsed.pages[path].setting && typeof parsed.pages[path].setting === "object");
       if (hasAnyPageSetting) {
+        // 不允许整工程覆盖时静默跳过损坏的页面。
+        if (Object.keys(parsed.pages).some(path => !parsed.pages[path] || !parsed.pages[path].setting || typeof parsed.pages[path].setting !== "object" || Array.isArray(parsed.pages[path].setting))) throw new Error("工程 JSON 包含无效页面 setting，已跳过此文件。");
         originalPageInfo = parsed;
+        isProjectJson = true;
       } else if (parsed && parsed.setting && typeof parsed.setting === "object") {
         originalPageInfo = Object.assign({}, parsed, { pages: { "/home": { setting: parsed.setting } } });
       } else {
@@ -1812,7 +1835,7 @@ class grootComponent {
     }
     const abstractData = buildAbstractData(originalPageInfo, files);
     const nativeSpec = buildNativeSpec(abstractData);
-    return { originalPageInfo, abstractData, nativeSpec, presets: COMPONENT_PRESETS };
+    return { originalPageInfo, abstractData, nativeSpec, isProjectJson, presets: COMPONENT_PRESETS };
   }
 
   function safe(value) {
@@ -2227,10 +2250,13 @@ class grootComponent {
 
     function active() { return datasets.find(item => item.id === activeDatasetId) || null; }
     function canReplaceDataset(data) {
-      if (replacingProject || !data || !data.uploadFinished || data.uploadFailed > 0 || !data.nativeSpec || (data.nativeSpec.pageGroups && data.nativeSpec.pageGroups.length > 1) || !Array.isArray(data.nativeSpec.roots) || data.nativeSpec.roots.length !== 1) return false;
-      const root = data.nativeSpec.nodes.find(node => String(node.id) === String(data.nativeSpec.roots[0]));
-      var api = global.__GROOT_DESIGN_WORKBENCH__;
-      return !!root && root.componentKey === "groot-div" && !!api && typeof api.replaceCurrentRootContents === "function" && typeof api.validateReplacement === "function";
+      if (replacingProject || !data || !data.uploadFinished || data.uploadFailed > 0 || !data.nativeSpec || !Array.isArray(data.nativeSpec.roots)) return false;
+      const api = global.__GROOT_DESIGN_WORKBENCH__;
+      if (!api || typeof api.isProjectPreview === "function" && api.isProjectPreview()) return false;
+      const spec = data.nativeSpec, groups = spec.pageGroups || [];
+      if (data.isProjectJson) return groups.length > 0 && groups.every(page => page.roots.length === 1 && spec.nodes.some(node => String(node.id) === String(page.roots[0]) && node.componentKey === "groot-div")) && typeof api.replaceProjectPages === "function" && typeof api.validateProjectReplacement === "function";
+      const root = spec.nodes.find(node => String(node.id) === String(spec.roots[0]));
+      return spec.roots.length === 1 && !!root && root.componentKey === "groot-div" && typeof api.replaceCurrentRootContents === "function" && typeof api.validateReplacement === "function";
     }
     function renderDatasetOptions() {
       const select = $("#datasetSelect");
@@ -2293,7 +2319,7 @@ class grootComponent {
               id: "dataset_" + Date.now() + "_" + Math.floor(Math.random() * 100000),
               name: uniqueDatasetName(sourceName), files,
               abstractData: result.abstractData, nativeSpec: result.nativeSpec,
-              originalPageInfo: result.originalPageInfo, activePagePath: (result.nativeSpec.pageGroups && result.nativeSpec.pageGroups[0] && result.nativeSpec.pageGroups[0].path) || "/home", uploadStatus: "pending",
+              originalPageInfo: result.originalPageInfo, isProjectJson: result.isProjectJson, activePagePath: (result.nativeSpec.pageGroups && result.nativeSpec.pageGroups[0] && result.nativeSpec.pageGroups[0].path) || "/home", uploadStatus: "pending",
               uploadSuccess: 0, uploadFailed: 0, resources: []
             };
             datasets.push(data);
@@ -2367,26 +2393,51 @@ class grootComponent {
       if (!selectedIds.size) return null;
       return selectedSubtreeSpec(data.nativeSpec, selectedIds);
     }
-    // 候选树保持只读：不提供复制/粘贴剪贴板。候选节点仅允许预览、选择及拖拽/插入。
+    // 候选树只读但可复制：仅把选中的子树快照交给书签，供实际图层树粘贴。
+    async function copySelected() {
+      const data = active();
+      if (replacingProject || !data || !data.uploadFinished || !selectedIds.size) return false;
+      const spec = selectedSpec();
+      if (!spec || !spec.nodes.length || !spec.roots.length) return false;
+      const workbench = getWorkbench();
+      if (typeof workbench.setCandidateLayerClipboard !== "function") throw new Error("当前书签脚本未提供候选树复制接口，请更新到 v0.6.1-alpha.10。");
+      const result = await workbench.setCandidateLayerClipboard(spec);
+      $("#uploadStatus").textContent = "已复制 " + result.nodeCount + " 个节点 · 请到实际图层树粘贴";
+      return true;
+    }
+    function insertSelected() {
+      const data = active();
+      if (replacingProject || !data || !data.uploadFinished || !selectedIds.size) return;
+      const spec = selectedSpec();
+      if (!spec || !spec.nodes.length) return;
+      const workbench = getWorkbench();
+      if (typeof workbench.insertLayerTree !== "function") throw new Error("当前书签脚本未提供抽象树插入接口。");
+      const result = workbench.insertLayerTree(spec, {});
+      if (typeof workbench.refresh === "function") workbench.refresh();
+      $("#uploadStatus").textContent = "已插入 " + result.roots.length + " 个根组件";
+    }
     async function replaceProject() {
       const data = active();
-      if (!canReplaceDataset(data)) throw new Error(data && data.nativeSpec && data.nativeSpec.pageGroups && data.nativeSpec.pageGroups.length > 1 ? "该候选集包含多个页面，当前版本支持按页面查看、选择、拖拽及插入组件；整工程多页面覆盖接口尚未接通。" : "覆盖项目要求候选集上传无失败、处理完成，且包含唯一的 groot-div 根容器。");
+      if (!canReplaceDataset(data)) throw new Error("覆盖要求候选集上传完成且无失败、每个页面包含唯一 groot-div 根容器，并已加载匹配的书签脚本。");
       if (data.abstractData && data.abstractData.nodes.some(node => (node.diagnostics || []).length)) throw new Error("候选组件存在父子关系诊断异常，禁止覆盖。");
       const api = getWorkbench();
-      const plan = api.validateReplacement(data.nativeSpec);
+      const wholeProject = !!data.isProjectJson;
+      const plan = wholeProject ? api.validateProjectReplacement(data.nativeSpec) : api.validateReplacement(data.nativeSpec);
       if (typeof api.saveProjectVersion !== "function") throw new Error("当前书签脚本缺少工程版本历史功能，请更新。");
-      const confirmed = global.confirm("确定用候选集「" + data.name + "」覆盖当前项目页面 " + plan.page + " 吗？\n将先保存完整工程历史版本，确认保存成功后才替换 " + plan.nodeCount + " 个候选组件。");
-      if (!confirmed) return false;
+      const message = wholeProject
+        ? "确定用候选集「" + data.name + "」覆盖整个工程？\n将保留来源 " + plan.paths.length + " 个页面的路径及页面配置：" + plan.paths.join("、") +
+          (plan.removedPaths.length ? "\n目标工程中将移除的页面：" + plan.removedPaths.join("、") : "") +
+          "\n共 " + plan.nodeCount + " 个组件。先保存完整工程历史，全部成功才完成覆盖；失败将恢复原工程。"
+        : "确定用候选集「" + data.name + "」覆盖当前页面 " + plan.page + " 吗？\n将先保存完整工程历史版本，确认保存成功后才替换 " + plan.nodeCount + " 个候选组件。";
+      if (!global.confirm(message)) return false;
       replacingProject = true;
       updateActions();
       try {
         const result = await instantiateIntoEditor(data.nativeSpec, {
-          mode: "replace-current-root",
-          onProgress: stage => {
-            $("#uploadStatus").textContent = stage === "saving-history" ? "正在缓存全部页面的工程历史版本…" : "历史版本保存成功，正在替换项目…";
-          }
+          mode: wholeProject ? "replace-project-pages" : "replace-current-root",
+          onProgress: stage => { $("#uploadStatus").textContent = stage === "saving-history" ? "正在缓存全部页面的工程历史版本…" : "历史版本保存成功，正在替换项目…"; }
         });
-        $("#uploadStatus").textContent = "项目覆盖完成 · 历史版本 " + result.historyVersionId + " · 新增 " + result.roots.length + " 个根组件，移除 " + result.removedCount + " 个旧组件";
+        $("#uploadStatus").textContent = "覆盖完成 · " + (wholeProject ? result.pageCount + " 个页面 · " : "") + "历史版本 " + result.historyVersionId + " · " + result.roots.length + " 个根组件，移除 " + result.removedCount + " 个旧组件";
         return true;
       } finally {
         replacingProject = false;
@@ -2396,7 +2447,7 @@ class grootComponent {
     shadow.addEventListener("gd-page-select", event => { const data=active(); if(data) data.activePagePath=event.detail.path; });
     shadow.addEventListener("keydown", event => {
       const target = event.target;
-      const editing = target && /INPUT|TEXTAREA|SELECT/.test(target.tagName);
+      const editing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       const key = String(event.key || "").toLowerCase();
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "l" && !editing) {
         event.preventDefault(); event.stopImmediatePropagation();
@@ -2410,6 +2461,13 @@ class grootComponent {
         function fold(id){if(visited.has(id))return;visited.add(id);const kids=children.get(id)||[];if(kids.length)collapsed.add(id);kids.forEach(fold);}
         (selectedIds.size?Array.from(selectedIds):nodes.map(node=>String(node.id))).forEach(fold);
         renderDataset(true);
+        $("#tree").focus({ preventScroll: true });
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === "v" && !editing) {
+        // 候选树不接受任何粘贴，连 Ctrl+Shift+V 也不能落入实际图层树。
+        event.preventDefault(); event.stopImmediatePropagation();
+      } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "c" && !editing) {
+        event.preventDefault(); event.stopImmediatePropagation();
+        if (!event.repeat) copySelected().catch(error => { $("#uploadStatus").textContent = "复制失败：" + (error.message || String(error)); console.error(error); });
       } else if ((event.ctrlKey || event.metaKey) && key === "a" && !editing) {
         const data = active(); if (!data || !data.uploadFinished) return;
         event.preventDefault(); data.nativeSpec.nodes.forEach(node => selectedIds.add(String(node.id)));
