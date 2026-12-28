@@ -1481,13 +1481,14 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.5.1";
+  const VERSION = "2.6.0";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
   const PANEL_ID = "groot-cut-import-panel";
   const MODULE_URL = document.currentScript && document.currentScript.src || "";
   let outsidePointerHandler = null;
+  let candidateCrossFileClipboard = null;
   const previousImporter = global.GrootCutImport || global.GrootCutImportTest;
   if (previousImporter && typeof previousImporter.dispose === "function") previousImporter.dispose();
   const TYPE_BY_GROOT_KEY = {};
@@ -1568,68 +1569,63 @@ class grootComponent {
   }
 
   function buildAbstractData(pageInfo, files) {
-    const setting = pageInfo.pages["/home"].setting;
-    const ordered = Object.values(setting);
-    const abstractNodes = ordered.map((comp, index) => {
-      if (!comp || !comp.grootKey) throw new Error("组件记录缺少 grootKey，位置：" + index);
-      const type = TYPE_BY_GROOT_KEY[comp.grootKey] || "native";
-      const relation = findParentSlot(setting, comp);
-      const params = [];
-      const staticProps = comp.data && comp.data.propsData && comp.data.propsData.static || {};
-      const styles = comp.data && comp.data.styles || {};
-      Object.keys(staticProps).forEach(key => {
-        params.push({ path: ["data", "propsData", "static", key], op: "set", value: clone(staticProps[key]) });
+    const pageEntries = Object.keys(pageInfo && pageInfo.pages || {}).filter(path => {
+      const page = pageInfo.pages[path];
+      return page && page.setting && typeof page.setting === "object";
+    });
+    if (!pageEntries.length) throw new Error("JSON 中没有可导入的 pages[path].setting 页面。");
+    const abstractNodes = [];
+    const pageGroups = [];
+    pageEntries.forEach((pagePath, pageIndex) => {
+      const setting = pageInfo.pages[pagePath].setting;
+      const ordered = Object.values(setting);
+      const pagePrefix = "p" + String(pageIndex + 1).padStart(2, "0") + "_";
+      const pageNodes = ordered.map((comp, index) => {
+        if (!comp || !comp.grootKey) throw new Error("页面 " + pagePath + " 的组件记录缺少 grootKey，位置：" + index);
+        const type = TYPE_BY_GROOT_KEY[comp.grootKey] || "native";
+        const relation = findParentSlot(setting, comp);
+        const params = [];
+        const staticProps = comp.data && comp.data.propsData && comp.data.propsData.static || {};
+        const styles = comp.data && comp.data.styles || {};
+        Object.keys(staticProps).forEach(key => params.push({ path: ["data", "propsData", "static", key], op: "set", value: clone(staticProps[key]) }));
+        Object.keys(styles).forEach(key => params.push({ path: ["data", "styles", key], op: "set", value: clone(styles[key]) }));
+        return {
+          id: pagePrefix + "node_" + String(index + 1).padStart(4, "0"), pagePath,
+          type, componentKey: comp.grootKey,
+          nativeRecord: (function () {
+            const record = clone(comp);
+            ["key", "grootKey", "parentInstanceKey", "slots", "uuid", "instanceUUID", "instanceId", "id", "version", "componentVersion"].forEach(field => { delete record[field]; });
+            return record;
+          })(),
+          name: comp.data && comp.data.aliasName || comp.name || "",
+          aliasName: comp.data && comp.data.aliasName || "",
+          relation: { parentId: relation.parentId ? "key:" + relation.parentId : null, slot: relation.slot, index: Number.isInteger(relation.index) ? relation.index : index },
+          params, diagnostics: [relation.error, relation.warning].filter(Boolean)
+        };
       });
-      Object.keys(styles).forEach(key => {
-        params.push({ path: ["data", "styles", key], op: "set", value: clone(styles[key]) });
+      const keyToId = {};
+      ordered.forEach((comp, index) => { keyToId[comp.key] = pageNodes[index].id; });
+      pageNodes.forEach(node => {
+        if (node.relation.parentId) node.relation.parentId = keyToId[node.relation.parentId.slice(4)] || null;
       });
-      return {
-        id: "node_" + String(index + 1).padStart(4, "0"),
-        type,
-        componentKey: comp.grootKey,
-        nativeRecord: (function () {
-          const record = clone(comp);
-          ["key", "grootKey", "parentInstanceKey", "slots", "uuid", "instanceUUID", "instanceId", "id", "version", "componentVersion"].forEach(field => { delete record[field]; });
-          return record;
-        })(),
-        name: comp.data && comp.data.aliasName || comp.name || "",
-        aliasName: comp.data && comp.data.aliasName || "",
-        relation: {
-          parentId: relation.parentId ? "key:" + relation.parentId : null,
-          slot: relation.slot,
-          index: Number.isInteger(relation.index) ? relation.index : index
-        },
-        params,
-        diagnostics: [relation.error, relation.warning].filter(Boolean)
-      };
+      /* Dialog 容器固定透明。 */
+      pageNodes.forEach(node => {
+        if (node.type === "frame" && /^dialog_/i.test(String(node.name || ""))) {
+          const path = ["data", "propsData", "static", "backgroundColor"];
+          const existing = node.params.find(item => JSON.stringify(item.path) === JSON.stringify(path));
+          if (existing) existing.value = "rgba(0,0,0,0)";
+          else node.params.push({ path, op: "set", value: "rgba(0,0,0,0)" });
+        }
+      });
+      const nodeIds = pageNodes.map(node => node.id);
+      const roots = pageNodes.filter(node => !node.relation.parentId).map(node => node.id);
+      pageGroups.push({ id: "page:" + pagePath, path: pagePath, title: pagePath, nodeIds, roots, count: pageNodes.length });
+      abstractNodes.push.apply(abstractNodes, pageNodes);
     });
-
-    /* Dialog 容器固定透明：不继承普通容器背景色，且不依赖切图命名提供该值。 */
-    abstractNodes.forEach(node => {
-      if (node.type === "frame" && /^dialog_/i.test(String(node.name || ""))) {
-        const path = ["data", "propsData", "static", "backgroundColor"];
-        const existing = node.params.find(item => JSON.stringify(item.path) === JSON.stringify(path));
-        if (existing) existing.value = "rgba(0,0,0,0)";
-        else node.params.push({ path, op: "set", value: "rgba(0,0,0,0)" });
-      }
-    });
-
-    const keyToId = {};
-    ordered.forEach((comp, index) => { keyToId[comp.key] = abstractNodes[index].id; });
-    abstractNodes.forEach(node => {
-      const oldParent = node.relation.parentId;
-      if (oldParent) {
-        const rawKey = oldParent.slice(4);
-        node.relation.parentId = keyToId[rawKey] || null;
-      }
-    });
-
     return {
       version: VERSION,
-      source: {
-        fileCount: files.length,
-        fileNames: files.map(file => file.webkitRelativePath || file.name)
-      },
+      source: { fileCount: files.length, fileNames: files.map(file => file.webkitRelativePath || file.name) },
+      pageGroups,
       nodes: abstractNodes
     };
   }
@@ -1701,6 +1697,7 @@ class grootComponent {
       const relation = node.relation || {};
       return {
         id: node.id,
+        pagePath: node.pagePath || "/home",
         componentKey,
         parentId: relation.parentId || null,
         slotName: relation.slot || null,
@@ -1732,6 +1729,7 @@ class grootComponent {
       schema: "groot.native-layer-tree",
       mode: "sparse",
       roots: nodes.filter(node => !node.parentId).map(node => node.id),
+      pageGroups: abstractData.pageGroups || [],
       nodes
     };
   }
@@ -1800,12 +1798,14 @@ class grootComponent {
     let originalPageInfo;
     if (jsonFile) {
       const parsed = JSON.parse(await jsonFile.file.text());
-      if (parsed && parsed.pages && parsed.pages["/home"] && parsed.pages["/home"].setting) {
+      const hasAnyPageSetting = parsed && parsed.pages && typeof parsed.pages === "object" &&
+        Object.keys(parsed.pages).some(path => parsed.pages[path] && parsed.pages[path].setting && typeof parsed.pages[path].setting === "object");
+      if (hasAnyPageSetting) {
         originalPageInfo = parsed;
-      } else if (parsed && parsed.setting) {
-        originalPageInfo = { pages: { "/home": { setting: parsed.setting } } };
+      } else if (parsed && parsed.setting && typeof parsed.setting === "object") {
+        originalPageInfo = Object.assign({}, parsed, { pages: { "/home": { setting: parsed.setting } } });
       } else {
-        throw new Error("JSON 格式不包含 Groot pages['/home'].setting，无法转换为候选图层树。");
+        throw new Error("JSON 格式不包含任何有效的 Groot pages[path].setting 页面，无法转换为候选图层树。");
       }
     } else {
       const worker = new grootComponent(0, "候选导入测试");
@@ -1895,6 +1895,17 @@ class grootComponent {
       label.title = displayName(node);
       row.append(twist, icon, label);
       row.classList.toggle("is-selected", selectedIds.has(String(node.id)));
+      row.tabIndex = 0;
+      row.addEventListener("keydown", event => {
+        if (event.key !== "Enter" || event.isComposing) return;
+        const id = String(node.id);
+        if (!collapsedIds.has(id) || !groups.size) return;
+        event.preventDefault(); event.stopPropagation();
+        collapsedIds.delete(id);
+        const childWrap = nodeWrap.querySelector(":scope > .gd-layer-children");
+        if (childWrap) childWrap.hidden = false;
+        twist.textContent = "▾"; twist.title = "折叠子图层"; twist.setAttribute("aria-expanded", "true");
+      });
       row.addEventListener("click", event => {
         try { row.focus({ preventScroll: true }); } catch (_) { row.focus(); }
         const visible = visibleIds(), index = visible.indexOf(String(node.id)), anchorIndex = visible.indexOf(anchorId);
@@ -1956,12 +1967,38 @@ class grootComponent {
       parent.appendChild(nodeWrap);
     }
     host.innerHTML = "";
-    const roots = nodes.filter(node => node.parentId == null);
-    if (!roots.length) {
-      host.textContent = "暂无候选图层";
-      return;
+    const pageGroups = nativeSpec && Array.isArray(nativeSpec.pageGroups) ? nativeSpec.pageGroups : [];
+    if (pageGroups.length) {
+      pageGroups.forEach(page => {
+        const pageWrap = document.createElement("div");
+        pageWrap.className = "gd-page-node";
+        const pageRow = document.createElement("div");
+        pageRow.className = "gd-page-row";
+        const pageTwist = document.createElement("button");
+        pageTwist.type = "button";
+        pageTwist.className = "gd-layer-twist";
+        const pageId = String(page.id || ("page:" + page.path));
+        const pageCollapsed = collapsedIds.has(pageId);
+        pageTwist.textContent = pageCollapsed ? "▸" : "▾";
+        pageTwist.title = pageCollapsed ? "展开页面图层" : "折叠页面图层";
+        pageTwist.setAttribute("aria-expanded", String(!pageCollapsed));
+        const pageIcon = document.createElement("span"); pageIcon.className = "gd-page-tree-icon"; pageIcon.textContent = "▤";
+        const pageLabel = document.createElement("span"); pageLabel.className = "gd-layer-name"; pageLabel.textContent = page.path;
+        const pageCount = document.createElement("span"); pageCount.className = "gd-page-tree-count"; pageCount.textContent = String(page.count || page.nodeIds.length);
+        pageRow.append(pageTwist, pageIcon, pageLabel, pageCount);
+        pageRow.title = "页面 " + page.path;
+        pageRow.addEventListener("click", () => { const panel = host.getRootNode(); const ev = new CustomEvent("gd-page-select", { bubbles:true, composed:true, detail:{ path:page.path } }); host.dispatchEvent(ev); });
+        const pageChildren = document.createElement("div"); pageChildren.className = "gd-layer-children"; pageChildren.hidden = pageCollapsed;
+        pageTwist.addEventListener("click", event => { event.preventDefault(); event.stopPropagation(); if (collapsedIds.has(pageId)) collapsedIds.delete(pageId); else collapsedIds.add(pageId); pageChildren.hidden = collapsedIds.has(pageId); pageTwist.textContent = pageChildren.hidden ? "▸" : "▾"; pageTwist.setAttribute("aria-expanded", String(!pageChildren.hidden)); });
+        pageWrap.append(pageRow, pageChildren); host.appendChild(pageWrap);
+        const pageNodes = new Set((page.nodeIds || []).map(String));
+        nodes.filter(node => pageNodes.has(String(node.id)) && node.parentId == null).forEach(node => append(node, pageChildren, 0));
+      });
+    } else {
+      const roots = nodes.filter(node => node.parentId == null);
+      if (!roots.length) { host.textContent = "暂无候选图层"; return; }
+      roots.forEach(node => append(node, host, 0));
     }
-    roots.forEach(node => append(node, host, 0));
   }
 
   async function uploadImage(file) {
@@ -2123,6 +2160,7 @@ class grootComponent {
         .progress-bar{height:100%;width:0;background:#3985e8;transition:width .12s}
         .status{min-height:16px;margin-top:5px;color:#8a95a3;font-size:11px}
         input[type=file]{display:none}
+        .gd-page-row{display:flex;align-items:center;gap:6px;cursor:pointer;min-height:30px;padding:3px 7px;background:#f3f6fa;border-bottom:1px solid #e8edf3;color:#334155;font-weight:650}.gd-page-tree-icon{color:#71839b}.gd-page-tree-count{margin-left:auto;color:#98a2b1;font-size:10px;font-weight:400}.gd-page-node{margin-bottom:4px}.gd-page-row .gd-layer-twist{flex:0 0 18px;width:18px;border:0;background:transparent;color:#718096;cursor:pointer}
         .tree{flex:1;min-height:0;overflow:auto;overflow-x:hidden;padding:3px 7px 8px;background:#fff;border:0;scrollbar-width:none;-ms-overflow-style:none}
         .tree::-webkit-scrollbar{display:none;width:0;height:0}
         .gd-layer-node{min-width:0;width:100%;position:relative}
@@ -2169,10 +2207,9 @@ class grootComponent {
           <div class="progress-wrap"><div class="progress-bar" id="uploadProgress"></div></div>
           <div class="status" id="uploadStatus">等待上传文件</div>
         </div>
-        <div id="tree" class="tree">暂无候选图层</div>
+        <div id="tree" class="tree" tabindex="0">暂无候选图层</div>
         <div class="foot">
           <button id="clearAll" type="button">清空候选集</button>
-          <button id="copySelected" type="button" disabled>复制所选</button>
           <span class="spacer"></span>
           <button id="insertSelected" class="primary" type="button" disabled>插入所选</button>
           <button id="replaceProject" class="danger" type="button" disabled>覆盖项目</button>
@@ -2191,7 +2228,7 @@ class grootComponent {
 
     function active() { return datasets.find(item => item.id === activeDatasetId) || null; }
     function canReplaceDataset(data) {
-      if (replacingProject || !data || !data.uploadFinished || data.uploadFailed > 0 || !data.nativeSpec || !Array.isArray(data.nativeSpec.roots) || data.nativeSpec.roots.length !== 1) return false;
+      if (replacingProject || !data || !data.uploadFinished || data.uploadFailed > 0 || !data.nativeSpec || (data.nativeSpec.pageGroups && data.nativeSpec.pageGroups.length > 1) || !Array.isArray(data.nativeSpec.roots) || data.nativeSpec.roots.length !== 1) return false;
       const root = data.nativeSpec.nodes.find(node => String(node.id) === String(data.nativeSpec.roots[0]));
       var api = global.__GROOT_DESIGN_WORKBENCH__;
       return !!root && root.componentKey === "groot-div" && !!api && typeof api.replaceCurrentRootContents === "function" && typeof api.validateReplacement === "function";
@@ -2214,7 +2251,6 @@ class grootComponent {
     function updateActions() {
       const data = active();
       const ready = !replacingProject && !!data && data.uploadFinished && !!data.nativeSpec;
-      $("#copySelected").disabled = !ready || selectedIds.size === 0;
       $("#insertSelected").disabled = !ready || selectedIds.size === 0;
       $("#replaceProject").disabled = !canReplaceDataset(data);
       $("#clearAll").disabled = replacingProject;
@@ -2258,7 +2294,7 @@ class grootComponent {
               id: "dataset_" + Date.now() + "_" + Math.floor(Math.random() * 100000),
               name: uniqueDatasetName(sourceName), files,
               abstractData: result.abstractData, nativeSpec: result.nativeSpec,
-              originalPageInfo: result.originalPageInfo, uploadStatus: "pending",
+              originalPageInfo: result.originalPageInfo, activePagePath: (result.nativeSpec.pageGroups && result.nativeSpec.pageGroups[0] && result.nativeSpec.pageGroups[0].path) || "/home", uploadStatus: "pending",
               uploadSuccess: 0, uploadFailed: 0, resources: []
             };
             datasets.push(data);
@@ -2340,7 +2376,9 @@ class grootComponent {
       const workbench = getWorkbench();
       if (typeof workbench.setCandidateLayerClipboard !== "function") throw new Error("当前书签脚本未提供候选抽象树剪贴板，请先更新到 v0.6.1-alpha.5。");
       const result = workbench.setCandidateLayerClipboard(spec);
-      $("#uploadStatus").textContent = "已复制 " + result.nodeCount + " 个节点 · 在实际图层树中按 Ctrl+V 粘贴";
+      candidateCrossFileClipboard = clone(spec);
+      candidateCrossFileClipboard.sourceDatasetId = data.id;
+      $("#uploadStatus").textContent = "已复制 " + result.nodeCount + " 个节点 · 可粘贴到其他候选文件或实际图层树";
       return true;
     }
     function insertSelected() {
@@ -2354,9 +2392,39 @@ class grootComponent {
       if (typeof workbench.refresh === "function") workbench.refresh();
       $("#uploadStatus").textContent = "已插入 " + result.roots.length + " 个根组件";
     }
+    function pasteCandidateIntoActive() {
+      const data = active();
+      if (!candidateCrossFileClipboard || !data || !data.uploadFinished || replacingProject) return false;
+      if (candidateCrossFileClipboard.sourceDatasetId === data.id) return false;
+      const source = candidateCrossFileClipboard;
+      const idMap = new Map();
+      source.nodes.forEach((node, index) => idMap.set(String(node.id), "xcopy_" + Date.now() + "_" + index + "_" + Math.floor(Math.random() * 10000)));
+      const pagePaths = (data.nativeSpec.pageGroups || []).map(page => page.path);
+      const targetPage = data.activePagePath && pagePaths.includes(data.activePagePath) ? data.activePagePath : (pagePaths[0] || "/home");
+      const sourceRoots = new Set((source.roots || []).map(String));
+      const copies = source.nodes.map(node => {
+        const copy = clone(node);
+        copy.id = idMap.get(String(node.id));
+        copy.pagePath = targetPage;
+        copy.parentId = sourceRoots.has(String(node.id)) ? null : (node.parentId == null ? null : idMap.get(String(node.parentId)) || null);
+        return copy;
+      });
+      data.nativeSpec.nodes.push.apply(data.nativeSpec.nodes, copies);
+      const targetPageGroup = (data.nativeSpec.pageGroups || []).find(page => page.path === targetPage);
+      if (targetPageGroup) {
+        copies.filter(node => node.parentId == null).forEach(node => { targetPageGroup.nodeIds.push(node.id); targetPageGroup.roots.push(node.id); });
+        targetPageGroup.count += copies.length;
+      } else {
+        data.nativeSpec.pageGroups = [{ id:"page:"+targetPage, path:targetPage, title:targetPage, nodeIds:copies.map(node=>node.id), roots:copies.filter(node=>node.parentId==null).map(node=>node.id), count:copies.length }];
+      }
+      selectedIds.clear(); (source.roots || []).forEach(id => { const mapped=idMap.get(String(id)); if(mapped) selectedIds.add(mapped); });
+      renderDataset(true);
+      $("#uploadStatus").textContent = "已从其他候选文件粘贴 " + copies.length + " 个组件到 " + targetPage;
+      return true;
+    }
     async function replaceProject() {
       const data = active();
-      if (!canReplaceDataset(data)) throw new Error("覆盖项目要求候选集上传无失败、处理完成，且包含唯一的 groot-div 根容器。");
+      if (!canReplaceDataset(data)) throw new Error(data && data.nativeSpec && data.nativeSpec.pageGroups && data.nativeSpec.pageGroups.length > 1 ? "该候选集包含多个页面，当前版本支持按页面查看、选择、拖拽及插入组件；整工程多页面覆盖接口尚未接通。" : "覆盖项目要求候选集上传无失败、处理完成，且包含唯一的 groot-div 根容器。");
       if (data.abstractData && data.abstractData.nodes.some(node => (node.diagnostics || []).length)) throw new Error("候选组件存在父子关系诊断异常，禁止覆盖。");
       const api = getWorkbench();
       const plan = api.validateReplacement(data.nativeSpec);
@@ -2379,6 +2447,7 @@ class grootComponent {
         updateActions();
       }
     }
+    shadow.addEventListener("gd-page-select", event => { const data=active(); if(data) data.activePagePath=event.detail.path; });
     shadow.addEventListener("keydown", event => {
       const target = event.target;
       const editing = target && /INPUT|TEXTAREA|SELECT/.test(target.tagName);
@@ -2395,6 +2464,8 @@ class grootComponent {
         function fold(id){if(visited.has(id))return;visited.add(id);const kids=children.get(id)||[];if(kids.length)collapsed.add(id);kids.forEach(fold);}
         (selectedIds.size?Array.from(selectedIds):nodes.map(node=>String(node.id))).forEach(fold);
         renderDataset(true);
+      } else if ((event.ctrlKey || event.metaKey) && key === "v" && !editing) {
+        if (pasteCandidateIntoActive()) { event.preventDefault(); event.stopImmediatePropagation(); }
       } else if ((event.ctrlKey || event.metaKey) && key === "a" && !editing) {
         const data = active(); if (!data || !data.uploadFinished) return;
         event.preventDefault(); data.nativeSpec.nodes.forEach(node => selectedIds.add(String(node.id)));
@@ -2412,7 +2483,7 @@ class grootComponent {
     $("#drop").addEventListener("click", () => $("#files").click());
     $("#files").addEventListener("change", event => { addFiles(event.target.files); event.target.value = ""; });
     $("#folder").addEventListener("change", event => { addFiles(event.target.files); event.target.value = ""; });
-    $("#datasetSelect").addEventListener("change", event => { activeDatasetId = event.target.value || null; renderDataset(); });
+    $("#datasetSelect").addEventListener("change", event => { activeDatasetId = event.target.value || null; renderDataset(); $("#tree").focus(); });
     $("#removeDataset").addEventListener("click", () => {
       const index = datasets.findIndex(item => item.id === activeDatasetId);
       if (index < 0) return;
@@ -2424,7 +2495,6 @@ class grootComponent {
     $("#drop").addEventListener("dragover", event => { event.preventDefault(); $("#drop").classList.add("over"); });
     $("#drop").addEventListener("dragleave", () => $("#drop").classList.remove("over"));
     $("#drop").addEventListener("drop", event => { event.preventDefault(); $("#drop").classList.remove("over"); addFiles(Array.from(event.dataTransfer.files || [])); });
-    $("#copySelected").addEventListener("click", () => { try { copySelected(); } catch (error) { $("#uploadStatus").textContent = error.message || String(error); } });
     $("#insertSelected").addEventListener("click", () => { try { insertSelected(); } catch (error) { $("#uploadStatus").textContent = "插入失败：" + (error.message || String(error)); console.error(error); } });
     $("#replaceProject").addEventListener("click", () => { replaceProject().catch(error => { $("#uploadStatus").textContent = "覆盖失败：" + (error.message || String(error)); console.error(error); }); });
     $("#clearAll").addEventListener("click", () => {
@@ -2452,6 +2522,7 @@ class grootComponent {
     dispose() {
       if (outsidePointerHandler) document.removeEventListener("pointerdown", outsidePointerHandler, true);
       outsidePointerHandler = null;
+      candidateCrossFileClipboard = null;
       const host = document.getElementById(PANEL_ID);
       if (host) host.remove();
       if (global.GrootCutImport === cutImportModule) delete global.GrootCutImport;
