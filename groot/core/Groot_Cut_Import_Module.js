@@ -142,8 +142,8 @@ class grootComponent {
         }
       }
     };
-    this.keySuf = "groot_instance_";//key的前缀
-    this.compNum = 1;//单次调用实例则累计数量，用来拼接key
+    this.keySuf = "groot_instance_";/*key的前缀 */
+    this.compNum = 1;/*单次调用实例则累计数量，用来拼接key */
   }
   
   /* 核心：从切图文件中整理大纲并拼接 JSON（只保留一份） */
@@ -354,7 +354,7 @@ class grootComponent {
         /* 【新增】判断文件后缀，.txt 不设置背景图 */
         if (!/\.txt$/i.test(content.name)) {
           bgFrame.data.propsData.static.backgroundImage = content.path || '';
-          bgFrame.data.propsData.static.autoBgHeight = true; // 有图片的容器要设置 autoBgHeight 为 true
+          bgFrame.data.propsData.static.autoBgHeight = true; /* 有图片的容器要设置 autoBgHeight 为 true */
         }
         parentFrame.slots.default.push(bgFrame.key);
         allComps.push(bgFrame);
@@ -364,7 +364,7 @@ class grootComponent {
         const targetFrame = allComps.find(comp => 
           comp.name === '容器' && 
           (comp.data.aliasName === targetContainerName || (typeof comp.data.aliasName === "string" && comp.data.aliasName.indexOf(targetContainerName) === 0))
-        ) || parentFrame; // 👈 核心：找不到容器时，兜底使用 parentFrame
+        ) || parentFrame; /* 👈 核心：找不到容器时，兜底使用 parentFrame */
         
         if (content.isImgrule) {
           const cfg = content.imgruleConfig;
@@ -486,7 +486,7 @@ class grootComponent {
   _processImages(assets, allComps) {
     this._processFloatingElements(assets, allComps, 'image', assets.images, (comp, config, staticProps) => {
       staticProps.imgUrl = config.image.path;
-      staticProps.deep = 2; // 浮动图片默认深度为2，避免被遮挡
+      staticProps.deep = 2; /* 浮动图片默认深度为2，避免被遮挡 */
       
       /* 1. 强制绝对定位 */
       staticProps.position = "absolute";
@@ -631,7 +631,7 @@ class grootComponent {
         const bgObj = assets._dialogBgs[btnName];
         const frameStatic = dialogFrame.data.propsData.static;
         frameStatic.backgroundImage = bgObj.path;
-        frameStatic.autoBgHeight = true; // 有图片的容器要设置 autoBgHeight 为 true
+        frameStatic.autoBgHeight = true; /* 有图片的容器要设置 autoBgHeight 为 true */
       }
       allComps.push(dialogFrame);
       
@@ -838,7 +838,7 @@ class grootComponent {
       imgcars: {},
       dialogs: {},
       imgrules: {},
-      pendingMerges: {} // 暂存需要合并状态的标签组件
+      pendingMerges: {} /* 暂存需要合并状态的标签组件 */
     };
 
     /* 只有匹配到 @tab=N 或 @sec=N 认定为 Tab 模式 */
@@ -921,7 +921,7 @@ class grootComponent {
         } else {
           assets.imgrules[prefixStr][ruleName].closeImage = obj;
         }
-        return; // 匹配成功，跳过后续逻辑
+        return; /* 匹配成功，跳过后续逻辑 */
       }
 
       /* 【新增】视频: 自动根据后缀区分视频文件和封面图片 */
@@ -938,8 +938,8 @@ class grootComponent {
         if (!assets.videos[containerPrefix][videoName]) {
           assets.videos[containerPrefix][videoName] = { 
             x, y, w, name: videoName, 
-            video: null,  // 存放 mp4/webm 等视频文件
-            poster: null  // 存放 png/jpg 等封面图片
+            video: null,  /* 存放 mp4/webm 等视频文件 */
+            poster: null  /* 存放 png/jpg 等封面图片 */
           };
         }
         
@@ -995,8 +995,8 @@ class grootComponent {
         /* 【修改】完善状态映射，增加弹窗和关闭的映射 */
         if (status === '未开启') status = 'before';
         else if (status === '已结束') status = 'after';
-        else if (status === '弹窗') status = 'dialogPanel';   // 新增：弹窗主体内容
-        else if (status === '关闭') status = 'dialogClose';   // 新增：关闭按钮
+        else if (status === '弹窗') status = 'dialogPanel';   /* 新增：弹窗主体内容 */
+        else if (status === '关闭') status = 'dialogClose';   /* 新增：关闭按钮 */
 
         if (!assets.buttons[containerPrefix]) {
           assets.buttons[containerPrefix] = {};
@@ -1010,8 +1010,8 @@ class grootComponent {
               default: null,
               before: null,
               after: null,
-              dialogPanel: null, // 【新增】弹窗面板图
-              dialogClose: null  // 【新增】弹窗关闭按钮图
+              dialogPanel: null, /* 【新增】弹窗面板图 */
+              dialogClose: null  /* 【新增】弹窗关闭按钮图 */
             }
           };
         }
@@ -1036,7 +1036,7 @@ class grootComponent {
         const dialogMatch = containerPrefix.match(/^dialog_(.+?)(?:-(\d+))?$/i);
         if (dialogMatch) {
           const btnName = dialogMatch[1];
-          const order = dialogMatch[2] ? parseInt(dialogMatch[2]) : orderNum; // 优先用后缀的 order
+          const order = dialogMatch[2] ? parseInt(dialogMatch[2]) : orderNum; /* 优先用后缀的 order */
           
           if (!assets.dialogs[btnName]) {
             assets.dialogs[btnName] = { defaultImages: [], floatingComponents: [] };
@@ -1055,7 +1055,7 @@ class grootComponent {
               order: order
             });
           }
-          return; // 拦截成功，不再往下走
+          return; /* 拦截成功，不再往下走 */
         }
 
         /* ================= 以下为非 dialog_ 前缀的正常分发逻辑 ================= */
@@ -1165,7 +1165,7 @@ class grootComponent {
         const containerPrefix = imgMatch[1].trim();
         const x = parseInt(imgMatch[2]);
         const y = parseInt(imgMatch[3]);
-        const w = parseInt(imgMatch[4]); // 目标宽度
+        const w = parseInt(imgMatch[4]); /* 目标宽度 */
         const imgName = imgMatch[5];
         
         if (!assets.images) assets.images = {};
@@ -1301,7 +1301,7 @@ class grootComponent {
             config: { image: obj },
             order: order
           });
-          return; // 拦截成功，跳过后续散图处理
+          return; /* 拦截成功，跳过后续散图处理 */
         }
 
         /* 兼容 xxx-1_@box.png 格式提取序号 */
@@ -1329,8 +1329,8 @@ class grootComponent {
             
             if (!assets.dialogs[btnName]) {
               assets.dialogs[btnName] = { 
-                defaultImages: [],       // 默认排序图片（撑满容器）
-                floatingComponents: []   // 浮动组件（带 @ 标签）
+                defaultImages: [],       /* 默认排序图片（撑满容器） */
+                floatingComponents: []   /* 浮动组件（带 @ 标签） */
               };
             }
             
@@ -1351,7 +1351,7 @@ class grootComponent {
                 }
               }
             }
-            delete sourceObj[prefix]; // 从原 assets 中移除
+            delete sourceObj[prefix]; /* 从原 assets 中移除 */
           }
         }
       }
@@ -1373,9 +1373,9 @@ class grootComponent {
           /* 构造特殊的 content 对象 */
           const contentObj = {
             name: ruleName,
-            cleanName: prefixStr, // 用于 _processImageStream 寻找同名容器
+            cleanName: prefixStr, /* 用于 _processImageStream 寻找同名容器 */
             order: ruleData.order,
-            isImgrule: true, // 标记为规则组件
+            isImgrule: true, /* 标记为规则组件 */
             imgruleConfig: {
               isClose: ruleData.isClose,
               openImage: ruleData.openImage,
@@ -1481,7 +1481,7 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.7.1";
+  const VERSION = "2.7.2";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
@@ -1668,7 +1668,7 @@ class grootComponent {
         overrides.styles = Object.assign({}, overrides.styles || {}, { marginBottom: "-6px" });
       }
       const prepareProps = {};
-      ["isDynamicShow", "jumpAction", "tabCount", "showMode"].forEach(key => {
+      ["isDynamicShow", "jumpAction", "tabCount", "sliderCount", "showMode"].forEach(key => {
         if (Object.prototype.hasOwnProperty.call(props, key)) {
           prepareProps[key] = props[key];
           delete props[key];
@@ -1716,13 +1716,26 @@ class grootComponent {
       };
     });
 
-    /* 具名槽位声明：部分业务槽位不会出现在原生组件初始定义中，
-       例如活动按钮的 dynamic-pop。由子节点关系反向声明，交给书签脚本适配器安全初始化。 */
+    /* 具名槽位声明：互娱轮播的 panel1…panelN 由 sliderCount 决定。
+       动态弹窗仍按实际子节点声明；未知组件的未知槽位不盲目创建。 */
     const nodesById = new Map(nodes.map(node => [node.id, node]));
     nodes.forEach(node => {
-      if (!node.parentId || node.slotName !== "dynamic-pop") return;
+      if (node.componentKey !== "commonGrootIegNewCarousel") return;
+      const raw = node.prepareProps.sliderCount;
+      if (raw == null) return;
+      const count = Number(raw);
+      if (!Number.isInteger(count) || count < 1 || count > 20) throw new Error("轮播面板数量无效：" + node.aliasName + " / " + raw);
+      node.ensureSlots = Array.from({ length: count }, (_, i) => "panel" + (i + 1));
+    });
+    nodes.forEach(node => {
+      if (!node.parentId) return;
       const parent = nodesById.get(node.parentId);
       if (!parent) return;
+      const carouselPanel = parent.componentKey === "commonGrootIegNewCarousel" && /^panel[1-9][0-9]*$/.test(node.slotName || "");
+      if (node.slotName !== "dynamic-pop" && !carouselPanel) return;
+      if (carouselPanel && parent.prepareProps.sliderCount != null && Number(node.slotName.slice(5)) > Number(parent.prepareProps.sliderCount)) {
+        throw new Error("轮播子图层引用超出 sliderCount 的槽位：" + parent.aliasName + " / " + node.slotName);
+      }
       if (!Array.isArray(parent.ensureSlots)) parent.ensureSlots = [];
       if (!parent.ensureSlots.includes(node.slotName)) parent.ensureSlots.push(node.slotName);
     });
@@ -1820,7 +1833,7 @@ class grootComponent {
       const hasAnyPageSetting = parsed && parsed.pages && typeof parsed.pages === "object" &&
         Object.keys(parsed.pages).some(path => parsed.pages[path] && parsed.pages[path].setting && typeof parsed.pages[path].setting === "object");
       if (hasAnyPageSetting) {
-        // 不允许整工程覆盖时静默跳过损坏的页面。
+        /* 不允许整工程覆盖时静默跳过损坏的页面。 */
         if (Object.keys(parsed.pages).some(path => !parsed.pages[path] || !parsed.pages[path].setting || typeof parsed.pages[path].setting !== "object" || Array.isArray(parsed.pages[path].setting))) throw new Error("工程 JSON 包含无效页面 setting，已跳过此文件。");
         originalPageInfo = parsed;
         isProjectJson = true;
@@ -2393,14 +2406,14 @@ class grootComponent {
       if (!selectedIds.size) return null;
       return selectedSubtreeSpec(data.nativeSpec, selectedIds);
     }
-    // 候选树只读但可复制：仅把选中的子树快照交给书签，供实际图层树粘贴。
+    /* 候选树只读但可复制：仅把选中的子树快照交给书签，供实际图层树粘贴。 */
     async function copySelected() {
       const data = active();
       if (replacingProject || !data || !data.uploadFinished || !selectedIds.size) return false;
       const spec = selectedSpec();
       if (!spec || !spec.nodes.length || !spec.roots.length) return false;
       const workbench = getWorkbench();
-      if (typeof workbench.setCandidateLayerClipboard !== "function") throw new Error("当前书签脚本未提供候选树复制接口，请更新到 v0.6.1-alpha.10。");
+      if (typeof workbench.setCandidateLayerClipboard !== "function") throw new Error("当前书签脚本未提供候选树复制接口，请更新到 v0.6.1-alpha.11。");
       const result = await workbench.setCandidateLayerClipboard(spec);
       $("#uploadStatus").textContent = "已复制 " + result.nodeCount + " 个节点 · 请到实际图层树粘贴";
       return true;
@@ -2463,7 +2476,7 @@ class grootComponent {
         renderDataset(true);
         $("#tree").focus({ preventScroll: true });
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && key === "v" && !editing) {
-        // 候选树不接受任何粘贴，连 Ctrl+Shift+V 也不能落入实际图层树。
+        /* 候选树不接受任何粘贴，连 Ctrl+Shift+V 也不能落入实际图层树。 */
         event.preventDefault(); event.stopImmediatePropagation();
       } else if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key === "c" && !editing) {
         event.preventDefault(); event.stopImmediatePropagation();
@@ -2532,7 +2545,7 @@ class grootComponent {
   global.GrootModules = global.GrootModules || {};
   global.GrootModules.cutImport = cutImportModule;
   global.GrootCutImport = cutImportModule;
-  global.GrootCutImportTest = cutImportModule; // 兼容旧书签调用
+  global.GrootCutImportTest = cutImportModule; /* 兼容旧书签调用 */
   console.info("[Groot Cut Import] v" + VERSION + " 批量导入模块已加载。");
 })(window);
 
