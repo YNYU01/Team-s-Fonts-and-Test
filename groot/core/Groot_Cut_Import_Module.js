@@ -1475,18 +1475,19 @@ class grootComponent {
 
 /* ===== ABSTRACT DATA AND NATIVE IMPORT ===== */
 
-/* Groot Cut Import Module v2.5.0
+/* Groot Cut Import Module v2.5.1
    正式 CDN 模块：生成稀疏候选组件树，复用书签的上传/原生实例化/工程版本历史接口。
    不在本模块维护独立工程历史或组件模板。 */
 (function (global) {
   "use strict";
 
-  const VERSION = "2.5.0";
+  const VERSION = "2.5.1";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
   const PANEL_ID = "groot-cut-import-panel";
   const MODULE_URL = document.currentScript && document.currentScript.src || "";
+  let outsidePointerHandler = null;
   const previousImporter = global.GrootCutImport || global.GrootCutImportTest;
   if (previousImporter && typeof previousImporter.dispose === "function") previousImporter.dispose();
   const TYPE_BY_GROOT_KEY = {};
@@ -1570,8 +1571,8 @@ class grootComponent {
     const setting = pageInfo.pages["/home"].setting;
     const ordered = Object.values(setting);
     const abstractNodes = ordered.map((comp, index) => {
-      const type = TYPE_BY_GROOT_KEY[comp.grootKey];
-      if (!type) throw new Error("无法识别原生组件类型：" + comp.grootKey);
+      if (!comp || !comp.grootKey) throw new Error("组件记录缺少 grootKey，位置：" + index);
+      const type = TYPE_BY_GROOT_KEY[comp.grootKey] || "native";
       const relation = findParentSlot(setting, comp);
       const params = [];
       const staticProps = comp.data && comp.data.propsData && comp.data.propsData.static || {};
@@ -1586,6 +1587,11 @@ class grootComponent {
         id: "node_" + String(index + 1).padStart(4, "0"),
         type,
         componentKey: comp.grootKey,
+        nativeRecord: (function () {
+          const record = clone(comp);
+          ["key", "grootKey", "parentInstanceKey", "slots", "uuid", "instanceUUID", "instanceId", "id", "version", "componentVersion"].forEach(field => { delete record[field]; });
+          return record;
+        })(),
         name: comp.data && comp.data.aliasName || comp.name || "",
         aliasName: comp.data && comp.data.aliasName || "",
         relation: {
@@ -1701,6 +1707,7 @@ class grootComponent {
         index: Number.isInteger(relation.index) ? relation.index : 0,
         mode: "sparse",
         aliasName,
+        nativeRecord: node.nativeRecord ? clone(node.nativeRecord) : null,
         prepareProps,
         props,
         overrides,
@@ -2087,6 +2094,17 @@ class grootComponent {
     const panelTop = layerRect ? Math.max(8, layerRect.top) : 140;
     host.style.cssText = `position:fixed;z-index:2147483646;left:${panelLeft}px;top:${panelTop}px;width:420px;height:min(680px,calc(100vh - ${panelTop + 12}px));min-width:300px;min-height:260px;max-width:calc(100vw - ${panelLeft + 12}px);max-height:calc(100vh - ${panelTop + 12}px);resize:both;overflow:hidden`;
     const shadow = host.attachShadow({ mode: "open" });
+    if (outsidePointerHandler) document.removeEventListener("pointerdown", outsidePointerHandler, true);
+    outsidePointerHandler = function (event) {
+      const path = typeof event.composedPath === "function" ? event.composedPath() : [];
+      if (path.indexOf(host) >= 0 || host.contains(event.target)) return;
+      const layerTree = document.querySelector("#gd-workbench-left .gd-layer-section");
+      if (layerTree && (layerTree === event.target || layerTree.contains(event.target))) return;
+      host.style.display = "none";
+      const toggle = document.querySelector("#gd-workbench-left .gd-layer-import");
+      if (toggle) toggle.classList.remove("is-open");
+    };
+    document.addEventListener("pointerdown", outsidePointerHandler, true);
     shadow.innerHTML = `
       <style>
         *{box-sizing:border-box}
@@ -2229,6 +2247,7 @@ class grootComponent {
       const run = async function () {
         const jsonFiles = files.filter(item => /\.json$/i.test(item.name));
         const targets = jsonFiles.length ? jsonFiles : [null];
+        const skippedFiles = [];
         for (let i = 0; i < targets.length; i++) {
           const jsonFile = targets[i];
           $("#uploadStatus").textContent = jsonFile ? "正在解析 " + jsonFile.name + "…" : "正在解析候选数据…";
@@ -2247,11 +2266,18 @@ class grootComponent {
             renderDataset();
             await uploadDataset(data, sharedUploadCache);
           } catch (error) {
-            $("#uploadStatus").textContent = "解析失败：" + (error.message || String(error));
-            console.error("[GrootCutImportTest] 候选数据解析失败", error);
+            const label = jsonFile ? jsonFile.relativePath : (files[0] && files[0].relativePath) || "候选文件";
+            skippedFiles.push({ file: label, error: error.message || String(error) });
+            $("#uploadStatus").textContent = "已跳过错误文件：" + label;
+            console.error("[GrootCutImport] 已跳过错误文件，继续处理后续文件：" + label, error);
           }
         }
         renderDatasetOptions();
+        if (skippedFiles.length) {
+          const summary = skippedFiles.map(item => item.file + "：" + item.error).join("\n");
+          $("#uploadStatus").textContent = "处理完成 · 成功候选集 " + (targets.length - skippedFiles.length) + " · 跳过 " + skippedFiles.length + " 个错误文件";
+          console.warn("[GrootCutImport] 文件级错误汇总：\n" + summary);
+        }
       };
       uploadQueue = uploadQueue.then(run, run);
       return uploadQueue;
@@ -2266,8 +2292,10 @@ class grootComponent {
       for (const item of candidates) {
         const clean = item.relativePath.replace(/^\.\//, "").replace(/^\.\.\//, "");
         const cacheKey = clean + "|" + String(item.file.size || 0) + "|" + String(item.file.lastModified || 0);
-        if (!uploadCache.has(cacheKey)) uploadCache.set(cacheKey, uploadImage(item.file));
-        const result = await uploadCache.get(cacheKey);
+        if (!uploadCache.has(cacheKey)) uploadCache.set(cacheKey, uploadImage(item.file).catch(error => ({ success:false, url:"", width:0, height:0, error:error && error.message || String(error) })));
+        let result;
+        try { result = await uploadCache.get(cacheKey); }
+        catch (error) { result = { success:false, url:"", width:0, height:0, error:error && error.message || String(error) }; }
         map.set(clean, result);
         data.resources.push({ fileName: clean, success: !!result.success, url: result.url || "", width: result.width || 0, height: result.height || 0, error: result.error || "" });
         if (result.success) data.uploadSuccess++; else data.uploadFailed++;
@@ -2279,7 +2307,10 @@ class grootComponent {
         }
       }
       const dimensions = [];
-      data.abstractData.nodes.forEach(node => { node.params.forEach(change => { change.value = replaceResourceValues(change.value, map, dimensions, change.path, node.id); }); });
+      data.abstractData.nodes.forEach(node => {
+        node.params.forEach(change => { change.value = replaceResourceValues(change.value, map, dimensions, change.path, node.id); });
+        if (node.nativeRecord) node.nativeRecord = replaceResourceValues(node.nativeRecord, map, dimensions, ["nativeRecord"], node.id);
+      });
       applyUploadedResourceDimensions(data.abstractData, dimensions);
       data.nativeSpec = buildNativeSpec(data.abstractData);
       data.resourceDimensions = dimensions;
@@ -2419,6 +2450,8 @@ class grootComponent {
     processFiles,
     instantiateIntoEditor,
     dispose() {
+      if (outsidePointerHandler) document.removeEventListener("pointerdown", outsidePointerHandler, true);
+      outsidePointerHandler = null;
       const host = document.getElementById(PANEL_ID);
       if (host) host.remove();
       if (global.GrootCutImport === cutImportModule) delete global.GrootCutImport;
