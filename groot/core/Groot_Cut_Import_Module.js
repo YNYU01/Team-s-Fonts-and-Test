@@ -1481,7 +1481,7 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.7.4";
+  const VERSION = "2.7.5";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
@@ -1839,7 +1839,7 @@ class grootComponent {
   }
   function importFolderName(files){
     const roots=Array.from(new Set(files.map(item=>item.relativePath.split("/")).filter(parts=>parts.length>1).map(parts=>parts[0])));
-    return roots.length===1&&files.every(item=>item.relativePath.indexOf(roots[0]+"/")===0)?roots[0]:"切图导入";
+    return roots.length===1&&files.every(item=>item.relativePath.indexOf(roots[0]+"/")===0)?roots[0]:"";
   }
   function collectDroppedFiles(transfer){
     /* 目录句柄必须在 drop 事件内同步获取，异步后浏览器可能已撤销拖放数据访问。 */
@@ -1915,6 +1915,47 @@ class grootComponent {
       .replace(/'/g, "&#39;");
   }
 
+  /* 单图规则仅读取组件自身参数，不遍历子图层或回退到其他状态图片。 */
+  let candidatePreviewOwner = null;
+  function hideCandidateImagePreview(owner){
+    if(!candidatePreviewOwner||(owner&&candidatePreviewOwner!==owner))return;
+    const workbench=global.__GROOT_DESIGN_WORKBENCH__;
+    candidatePreviewOwner=null;
+    if(workbench&&typeof workbench.hideImagePreview==="function")workbench.hideImagePreview();
+  }
+  function candidateImageUrl(node,uploadedUrls,existingRemote){
+    const stat=Object.assign({},node.nativeRecord&&node.nativeRecord.data&&node.nativeRecord.data.propsData&&node.nativeRecord.data.propsData.static||{},node.prepareProps||{},node.props||{});
+    const fields={
+      "liveGrootLiveImage":"imgUrl",
+      "groot-div":"backgroundImage",
+      "liveGrootCommonButtonTask":"cover",
+      "liveGrootIegTabs":"tabBg",
+      "vodGrootIegImgRule":"openImage",
+      "commonGrootVideo":"poster"
+    };
+    const field=fields[node.componentKey];
+    if(!field||typeof stat[field]!=="string")return "";
+    let url=stat[field].trim();
+    if(url.indexOf("//")===0)url=global.location.protocol+url;
+    if(!/^https?:\/\//i.test(url))return "";
+    /* JSON 已有线上图片可直接显示；本地切图只认本次上传成功的 URL。 */
+    return existingRemote||uploadedUrls.has(url)?url:"";
+  }
+  function bindCandidateImagePreview(row,node){
+    function show(){
+      const workbench=global.__GROOT_DESIGN_WORKBENCH__,panel=document.getElementById(PANEL_ID);
+      if(!node.previewImageUrl||!workbench||typeof workbench.showImagePreview!=="function"||panel&&panel.style.display==="none"){
+        hideCandidateImagePreview();return;
+      }
+      if(typeof workbench.isProjectPreview==="function"&&workbench.isProjectPreview()){hideCandidateImagePreview();return;}
+      candidatePreviewOwner=row;workbench.showImagePreview(node.previewImageUrl);
+    }
+    function hide(){hideCandidateImagePreview(row);}
+    row.addEventListener("mouseenter",show);row.addEventListener("mouseleave",hide);
+    row.addEventListener("focus",show);row.addEventListener("blur",hide);
+    row.addEventListener("dragstart",function(){hideCandidateImagePreview();});
+  }
+
   function renderAbstract(nativeSpec, host, selectedIds, onSelect, collapsedIds) {
     collapsedIds = collapsedIds || new Set();
     const nodes = nativeSpec && Array.isArray(nativeSpec.nodes) ? nativeSpec.nodes : [];
@@ -1936,7 +1977,8 @@ class grootComponent {
 
     function displayName(node) {
       const componentName = nameMap && typeof nameMap.get === "function" ? nameMap.get(node.componentKey) : "";
-      const base = componentName || node.componentKey || "组件";
+      const meta=Object.values(COMPONENT_TYPES).find(item=>item.grootKey===node.componentKey);
+      const base = componentName || (meta&&meta.name) || node.nativeRecord&&node.nativeRecord.name || node.componentKey || "组件";
       const alias = String(node.aliasName || "").trim();
       return alias && alias !== base ? alias + " (" + base + ")" : (alias || base);
     }
@@ -1955,6 +1997,7 @@ class grootComponent {
       row.dataset.nodeId = String(node.id);
       row.draggable = true;
       row.tabIndex = 0;
+      bindCandidateImagePreview(row,node);
       flat.push(String(node.id));
       const groups = children.get(String(node.id)) || new Map();
       const twist = document.createElement("button");
@@ -2211,7 +2254,7 @@ class grootComponent {
 
   function open() {
     const old = document.getElementById(PANEL_ID);
-    if (old) { old.style.display = old.style.display === "none" ? "block" : "none"; return old; }
+    if (old) { hideCandidateImagePreview();old.style.display = old.style.display === "none" ? "block" : "none"; return old; }
     const host = document.createElement("div");
     host.id = PANEL_ID;
     host.setAttribute("data-groot-candidate-panel","true");
@@ -2230,6 +2273,7 @@ class grootComponent {
       if (path.indexOf(host) >= 0 || host.contains(event.target)) return;
       const layerTree = document.querySelector("#gd-workbench-left .gd-layer-section");
       if (layerTree && (layerTree === event.target || layerTree.contains(event.target))) return;
+      hideCandidateImagePreview();
       host.style.display = "none";
       const toggle = document.querySelector("#gd-workbench-left .gd-layer-import");
       if (toggle) toggle.classList.remove("is-open");
@@ -2354,6 +2398,7 @@ class grootComponent {
       renderDatasetOptions();
     }
     function renderDataset(preserveSelection) {
+      hideCandidateImagePreview();
       const data = active();
       $("#tree").innerHTML = "";
       if (!preserveSelection) selectedIds.clear();
@@ -2392,7 +2437,7 @@ class grootComponent {
           $("#uploadStatus").textContent = jsonFile ? "正在解析 " + jsonFile.name + "…" : "正在解析候选数据…";
           try {
             const result = await processFiles(files, jsonFile || undefined);
-            const sourceName = jsonFile ? jsonFile.name.replace(/\.json$/i, "") : importFolderName(files);
+            const sourceName = jsonFile ? jsonFile.name.replace(/\.json$/i, "") : (importFolderName(files)||"切图导入");
             const data = {
               id: "dataset_" + Date.now() + "_" + Math.floor(Math.random() * 100000),
               name: uniqueDatasetName(sourceName), files,
@@ -2453,6 +2498,8 @@ class grootComponent {
       });
       applyUploadedResourceDimensions(data.abstractData, dimensions);
       data.nativeSpec = buildNativeSpec(data.abstractData);
+      const uploadedUrls=new Set(data.resources.filter(item=>item.success&&item.url).map(item=>item.url));
+      data.nativeSpec.nodes.forEach(node=>{node.previewImageUrl=candidateImageUrl(node,uploadedUrls,!!data.isProjectJson);});
       data.resourceDimensions = dimensions;
       data.uploadStatus = "finished";
       data.uploadFinished = true;
@@ -2528,7 +2575,15 @@ class grootComponent {
       const target = event.target;
       const editing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
       const key = String(event.key || "").toLowerCase();
-      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "l" && !editing) {
+      if (key === "enter" && !event.isComposing && !event.repeat && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !editing && selectedIds.size===1 && !(target&&target.closest&&target.closest("button"))) {
+        const data=active(),id=String(Array.from(selectedIds)[0]);
+        const collapsed=data&&collapsedByDataset.get(data.id);
+        if(collapsed&&collapsed.has(id)){
+          const row=Array.from(shadow.querySelectorAll(".gd-layer-row")).find(item=>item.dataset.nodeId===id);
+          const twist=row&&row.querySelector(".gd-layer-twist");
+          if(twist&&!twist.disabled){event.preventDefault();event.stopImmediatePropagation();twist.click();row.focus({preventScroll:true});}
+        }
+      } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && key === "l" && !editing) {
         event.preventDefault(); event.stopImmediatePropagation();
         if (event.repeat) return;
         const data = active(); if (!data || !data.nativeSpec) return;
@@ -2605,6 +2660,7 @@ class grootComponent {
     processFiles,
     instantiateIntoEditor,
     dispose() {
+      hideCandidateImagePreview();
       if (outsidePointerHandler) document.removeEventListener("pointerdown", outsidePointerHandler, true);
       outsidePointerHandler = null;
       const host = document.getElementById(PANEL_ID);
