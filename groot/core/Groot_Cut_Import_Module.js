@@ -43,90 +43,10 @@ const ComponentFactory = {
   }
 };
 
-/* ===== COMPONENT PRESETS MIGRATED FROM ORIGINAL component.js + config.js ===== */
-/* 这里只记录切图模式相对 Groot 原生默认值需要主动覆盖的参数。
-   不复制完整组件 JSON；资源值和坐标等动态参数仍由下方原有处理函数计算。 */
-const COMPONENT_PRESETS = {
-  frame: {
-    static: {},
-    styles: {}
-  },
-  image: {
-    static: { position: "relative", vertical: "top", verticalVal: "0", horizontal: "marginLeft", horizontalVal: "0", deep: 0, isPointEventsNone: false, scalePercent: 100 },
-    styles: {}
-  },
-  tabs: {
-    static: {
-      tabMarginHorizontal: 0, tabFontSize: 16, tabTextVerticalOffset: 0,
-      tabUnselectedTextColor: "rgba(0,0,0,0)", tabSelectedTextColor: "rgba(0,0,0,0)",
-      tabUnselectedBgColor: "rgba(0,0,0,0)", tabSelectedBgColor: "rgba(0,0,0,0)",
-      tabSelectedBorderColor: "rgba(0,0,0,0)", tabUnselectedBorderColor: "rgba(0,0,0,0)",
-      banedKey: "", defaultTabKey: "", isLazy: false, tabWidth: 375, tabHeight: 375,
-      tabHeaderMarginBottom: 0, tabCount: 2, isFlexWidth: true
-    },
-    styles: {}
-  },
-  btn: {
-    static: {
-      position: "absolute", vertical: "top", horizontal: "left", zIndex: "1",
-      isDynamicShow: false,
-      jumpAction: {
-        handleType: "HANDLE_NOT_JUMP", jumpFull: false, jumpShare: false, jumpLight: false,
-        jumpHideMoreOptionBtn: false, jumpHideCloseBtn: false, dialogTitleCover: "",
-        dialogPanelCover: "",
-        dialogCloseCover: "https://cdn101.zhiyalive.com/public/manager/2025/06/20/575f81d745518b3ed80d9855842809d1.png",
-        named_slot: [], dialogHeight: "500", dialogIsRepeat: false
-      }
-    },
-    styles: {}
-  },
-  pag: {
-    static: { position: "absolute", deep: 1, pointerEvents: true },
-    styles: {}
-  },
-  video: {
-    static: { scalePercent: 100, translateX: 0, translateY: 0, hideControls: false, loop: false },
-    styles: {
-      overflow: "hidden", position: "absolute", width: "375px", left: "0px", top: "0px",
-      marginLeft: "0px", marginTop: "0px", zIndex: 1, transform: "scale(1)", "transform-origin": "left top"
-    }
-  },
-  imgcar: {
-    static: {
-      innerStyle: { width: 375, height: 375, isUseInnerHeight: true, left: 0, top: 0 },
-      loop: true, auto: false, duration: 2, speed: 0.4, animEffect: "slide"
-    },
-    styles: {
-      paddingLeft: "0px", paddingTop: "0px", paddingRight: "0px", paddingBottom: "0px",
-      marginLeft: "0px", marginTop: "0px", marginRight: "0px", marginBottom: "0px"
-    }
-  },
-  imgrule: {
-    static: { defaultOpen: true, changeTime: "2022/11/18 00:00:00" },
-    /* 图片规则组件原生外下边距固定 -6px（不做坐标换算）。 */
-    styles: { marginBottom: "-6px" }
-  }
-};
-
-/* 深度合并预设，避免覆盖 imgcar.innerStyle 等嵌套默认结构。 */
-function applyComponentPreset(type, component) {
-  const preset = COMPONENT_PRESETS[type];
-  if (!preset) return component;
-  const merge = (target, source) => {
-    Object.keys(source || {}).forEach(key => {
-      const value = source[key];
-      if (value && typeof value === "object" && !Array.isArray(value)) {
-        if (!target[key] || typeof target[key] !== "object" || Array.isArray(target[key])) target[key] = {};
-        merge(target[key], value);
-      } else {
-        target[key] = utils.deepClone(value);
-      }
-    });
-  };
-  merge(component.data.propsData.static, preset.static);
-  merge(component.data.styles, preset.styles);
-  return component;
-}
+/* 默认值只从共享 CDN 预设模块读取；解析器仅写入本次切图的明确参数。 */
+const presetFactory=window.GrootModules&&window.GrootModules.componentPresets;
+if(typeof presetFactory!=="function"||presetFactory.moduleVersion!=="1.0.0")throw new Error("请先运行已加载共享预设模块的新版书签。");
+const COMPONENT_PRESETS=presetFactory.builtins;
 
 /* ===== ORIGINAL CUT CLASSIFIER AND PROCESSORS ===== */
 class grootComponent {
@@ -455,6 +375,7 @@ class grootComponent {
       }
       /*处理 -关闭 */
       if (config.images.dialogClose) {
+        if (!staticProps.jumpAction) staticProps.jumpAction = {};
         staticProps.jumpAction.dialogCloseCover = config.images.dialogClose.path;
       }
     });
@@ -557,16 +478,7 @@ class grootComponent {
         config.images.sort((a, b) => a.order - b.order);
 
         /* 设置轮播列表 */
-        staticProps.sliderList = config.images.map(imgObj => ({
-          src: imgObj.path,
-          "title": "",
-          "url": "",
-          "dialogTitleCover": "http://cdn102.lizhi.fm/web_res/activityimage/2018/12/31/2712359834748361216.png",
-          "dialogPanelCover": "https://cdn.lizhifm.cn/public/manager/2026/06/18/6f41b851206975f7032dc3f5df7ceb85.png",
-          "dialogCloseCover": "https://cdn.lizhifm.cn/public/manager/2026/06/18/42647d746d4cb288d9f4592196c955f3.png",
-          "dialogHeight": "100",
-          "dialogIsRepeat": false
-        }));
+        staticProps.sliderList = config.images.map(imgObj => Object.assign({},presetFactory.builtins.imgcar.item,{src:imgObj.path}));
 
         targetFrame.slots.default.push(comp.key);
         allComps.push(comp);
@@ -719,11 +631,7 @@ class grootComponent {
             staticProps.innerStyle.height = Math.floor((config.h + config.y) / 2);
             staticProps.innerStyle.left = Math.floor(config.x / 2);
             staticProps.innerStyle.top = Math.floor(config.y / 2);
-            staticProps.sliderList = config.images.map(imgObj => ({
-              src: imgObj.path, title: "", url: "",
-              dialogTitleCover: " ", dialogPanelCover: " ", dialogCloseCover: " ",
-              dialogHeight: "100", dialogIsRepeat: false
-            }));
+            staticProps.sliderList = config.images.map(imgObj => Object.assign({},presetFactory.builtins.imgcar.item,{src:imgObj.path}));
           }
           
           if (comp) {
@@ -745,7 +653,7 @@ class grootComponent {
   }
 
   _createComponent(type, parentKey = "", aliasName = "") {
-    return applyComponentPreset(type, ComponentFactory.create(type, this._generateKey(), parentKey, aliasName));
+    return ComponentFactory.create(type, this._generateKey(), parentKey, aliasName);
   }
 
   /*=========== 核心功能：切片分类 ===========// */
@@ -1481,7 +1389,7 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.7.5";
+  const VERSION = "2.8.0";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
@@ -1663,10 +1571,6 @@ class grootComponent {
         }
       });
 
-      /* 图片-规则采用原生 CSS 外下边距 -6px，JSON 与切图候选均生效。 */
-      if (componentKey === "vodGrootIegImgRule") {
-        overrides.styles = Object.assign({}, overrides.styles || {}, { marginBottom: "-6px" });
-      }
       const prepareProps = {};
       ["isDynamicShow", "jumpAction", "tabCount", "sliderCount", "showMode"].forEach(key => {
         if (Object.prototype.hasOwnProperty.call(props, key)) {
@@ -1706,6 +1610,7 @@ class grootComponent {
         slotName: relation.slot || null,
         index: Number.isInteger(relation.index) ? relation.index : 0,
         mode: "sparse",
+        creationPolicy: abstractData.source&&abstractData.source.kind==="cut-import"?"cut-import":"preserve",
         aliasName,
         nativeRecord: node.nativeRecord ? clone(node.nativeRecord) : null,
         prepareProps,
@@ -1905,6 +1810,7 @@ class grootComponent {
       if(Object.values(originalPageInfo.pages).every(page=>Object.keys(page.setting||{}).length<=1))throw new Error("已读取文件，但未生成切图组件；请检查文件格式和命名规则。");
     }
     const abstractData = buildAbstractData(originalPageInfo, files);
+    abstractData.source.kind=isProjectJson||jsonFile?"preserve":"cut-import";
     const nativeSpec = buildNativeSpec(abstractData);
     return { originalPageInfo, abstractData, nativeSpec, isProjectJson, presets: COMPONENT_PRESETS };
   }
