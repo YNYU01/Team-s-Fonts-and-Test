@@ -82,7 +82,9 @@ function merge(target,source){
  Object.keys(source||{}).filter(safePart).forEach(function(k){out[k]=plain(source[k])?merge(out[k],source[k]):copy(source[k]);});
  return out;
 }
-function validPath(path){return typeof path==='string'&&/^(?:propsData.static.|styles.)/.test(path)&&path.split('.').every(safePart)&&!/(?:^|.)(?:id|uuid|instanceUUID|key|instanceKey|parentInstanceKey|version|componentVersion|pageId|grootKey|slots)(?:.|$)/i.test(path);}
+/* 位置坐标不属于预设；原生锚点、定位模式和布局间距仍可作为样式保存。 */
+function coordinatePath(path){return /^(?:styles|propsData\.static\.layout)\.(?:left|right|top|bottom|inset|x|y)$/.test(path)||/^propsData\.static\.(?:horizontalVal|verticalVal|left|right|top|bottom|x|y)$/.test(path)||/^propsData\.static\.editorData\.positionForm\.(?:horizontal|vertical)$/.test(path);}
+function validPath(path){return typeof path==='string'&&/^(?:propsData\.static\.|styles\.)/.test(path)&&path.split('.').every(safePart)&&!/(?:^|\.)(?:id|uuid|instanceUUID|key|instanceKey|parentInstanceKey|version|componentVersion|pageId|grootKey|slots)(?:\.|$)/i.test(path)&&!coordinatePath(path);}
 function get(target,path){var value=target;path.split('.').forEach(function(k){value=value==null?undefined:value[k];});return value;}
 function set(target,path,value){if(!validPath(path))throw Error('不允许的预设属性路径：'+path);var parts=path.split('.'),node=target;parts.slice(0,-1).forEach(function(k){if(!plain(node[k]))node[k]={};node=node[k];});node[parts[parts.length-1]]=copy(value);}
 function flat(target,prefix,out){out=out||[];Object.keys(target||{}).filter(safePart).forEach(function(k){var path=prefix?prefix+'.'+k:k,v=target[k];if(plain(v))flat(v,path,out);else if(validPath(path))out.push({path:path,value:copy(v)});});return out;}
@@ -91,18 +93,22 @@ function factory(options){
  options=options||{};var storage=options.storage||global.localStorage,storageKey='groot.design-presets.v1',db={components:{}};
  function load(){try{var raw=storage&&storage.getItem(storageKey);if(raw){var stored=JSON.parse(raw);if(stored&&plain(stored.components))db=stored;}}catch(error){if(options.onWarning)options.onWarning(error);} }
  function bucket(key){if(!builtin(key))throw Error('此组件暂未开放预设。');if(!db.components[key])db.components[key]={items:[],defaultId:null};return db.components[key];}
- function save(next){if(!storage)throw Error('浏览器没有可用的预设存储。');storage.setItem(storageKey,JSON.stringify(next));db=next;}
+ function save(next){if(!storage)throw Error('浏览器没有可用的预设存储。');Object.keys(next.components).filter(safePart).forEach(function(key){var row=next.components[key];if(row&&Array.isArray(row.items))row.items.forEach(function(item){item.entries=cleanEntries(item.entries);});});storage.setItem(storageKey,JSON.stringify(next));db=next;}
  function cleanEntries(entries){var seen=new Set();return (entries||[]).filter(function(e){if(!e||!validPath(e.path)||seen.has(e.path))return false;seen.add(e.path);return e.value===null||['string','number','boolean'].includes(typeof e.value);}).map(copy);}
- function list(key){load();var row=bucket(key);return copy({items:row.items,defaultId:row.defaultId});}
- function write(key,id,name,entries){
-  load();var previous=db,next=copy(db);db=next;var row=bucket(key),values=cleanEntries(entries);
-  if(!values.length)throw Error('当前没有外显且可编辑的属性可保存。');
+ function list(key){load();var row=bucket(key);return copy({items:row.items.map(function(item){return Object.assign({},item,{entries:cleanEntries(item.entries)});}),defaultId:row.defaultId});}
+ function write(key,name,entries){
+  load();var row=bucket(key),values=cleanEntries(entries);
+  if(row.items.length>=8)throw Error('每种组件最多保存 8 个预设。');
+  if(!values.length)throw Error('当前没有可保存的属性。');
   name=String(name||'').trim();if(!name)throw Error('预设名称不能为空。');
-  var item={id:id||'preset_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2),name:name,entries:values,updatedAt:Date.now()};
-  var index=row.items.findIndex(function(v){return v.id===item.id;});
-  if(id&&index<0)throw Error('预设已不存在。');
-  if(index<0)row.items.push(item);else row.items[index]=item;
-  try{save(next);}catch(error){db=previous;throw error;}return copy(item);
+  var item={id:'preset_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2),name:name,entries:values,updatedAt:Date.now()};
+  var next=copy(db);next.components[key].items.push(item);save(next);return copy(item);
+ }
+ function rename(key,id,name){
+  load();bucket(key);name=String(name||'').trim();if(!name)throw Error('预设名称不能为空。');
+  var next=copy(db),item=next.components[key].items.find(function(v){return v.id===id;});
+  if(!item)throw Error('预设已不存在。');
+  item.name=name;item.updatedAt=Date.now();save(next);return copy(item);
  }
  function defaults(key){
   var base=builtin(key);if(!base)return null;load();var row=bucket(key),selected=row.items.find(function(v){return v.id===row.defaultId;});
@@ -121,15 +127,15 @@ function factory(options){
   return out;
  }
  return {
-  supports:function(key){return !!builtin(key);},builtin:builtin,merge:merge,get:get,set:set,validPath:validPath,flat:flat,list:list,defaults:defaults,compose:compose,
-  create:function(key,name,entries){return write(key,null,name,entries);},
-  update:function(key,id,name,entries){return write(key,id,name,entries);},
+  supports:function(key){return !!builtin(key);},builtin:builtin,merge:merge,get:get,set:set,validPath:validPath,flat:flat,list:list,defaults:defaults,compose:compose,limit:8,
+  create:function(key,name,entries){return write(key,name,entries);},
+  rename:rename,
   remove:function(key,id){load();var row=bucket(key),next=copy(db);next.components[key].items=row.items.filter(function(v){return v.id!==id;});if(row.defaultId===id)next.components[key].defaultId=null;save(next);},
   setDefault:function(key,id){load();var row=bucket(key);if(id!=null&&!row.items.some(function(v){return v.id===id;}))throw Error('预设不存在。');var next=copy(db);next.components[key].defaultId=id;save(next);},
   entries:function(key,id){var row=list(key);if(id==='builtin'){var cfg=builtin(key);return flat({propsData:{static:cfg.static},styles:cfg.styles},'');}var item=row.items.find(function(v){return v.id===id;});if(!item)throw Error('预设不存在。');return cleanEntries(item.entries);}
  };
 }
-factory.moduleVersion='1.0.0';factory.moduleUrl=global.document&&global.document.currentScript&&global.document.currentScript.src||'';
+factory.moduleVersion='1.1.0';factory.moduleUrl=global.document&&global.document.currentScript&&global.document.currentScript.src||'';
 factory.builtins=BUILTINS;factory.typeKeys=TYPE_KEYS;
 global.GrootModules=global.GrootModules||{};global.GrootModules.componentPresets=factory;
 })(window);
