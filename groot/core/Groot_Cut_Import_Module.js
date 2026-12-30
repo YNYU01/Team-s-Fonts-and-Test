@@ -45,7 +45,7 @@ const ComponentFactory = {
 
 /* 默认值只从共享 CDN 预设模块读取；解析器仅写入本次切图的明确参数。 */
 const presetFactory=window.GrootModules&&window.GrootModules.componentPresets;
-if(typeof presetFactory!=="function"||presetFactory.moduleVersion!=="1.0.0")throw new Error("请先运行已加载共享预设模块的新版书签。");
+if(typeof presetFactory!=="function"||presetFactory.moduleVersion!=="1.1.0")throw new Error("请先运行已加载共享预设模块的新版书签。");
 const COMPONENT_PRESETS=presetFactory.builtins;
 
 /* ===== ORIGINAL CUT CLASSIFIER AND PROCESSORS ===== */
@@ -1389,7 +1389,7 @@ class grootComponent {
 (function (global) {
   "use strict";
 
-  const VERSION = "2.8.0";
+  const VERSION = "2.8.1";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
