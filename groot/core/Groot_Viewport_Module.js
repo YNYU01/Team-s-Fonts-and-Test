@@ -66,7 +66,7 @@
         .gd-canvas-tools button {font:inherit;border:1px solid #ccd5df;border-radius:5px;background:#fff;padding:5px 9px;color:#334155;cursor:pointer;white-space:nowrap;line-height:18px;}
         .gd-canvas-tools button:hover {border-color:#3985e8;color:#246fc6;}
         .gd-canvas-size-button {font-weight:600!important;min-width:84px;text-align:center;}
-        .gd-canvas-reset {width:30px;height:28px;padding:0!important;font-size:16px!important;}
+        .gd-canvas-auto {min-width:44px;height:28px;padding:0 7px!important;font-size:12px!important;}
         .gd-canvas-settings {position:absolute;left:0;top:34px;z-index:24;background:#fff;border:1px solid #d8dee8;border-radius:7px;padding:7px;box-shadow:0 4px 14px #0002;display:grid;gap:7px;width:154px;color:#334155;}
         .gd-canvas-settings[hidden] {display:none!important;}
         .gd-canvas-settings-label {font-size:10px;color:#8792a0;line-height:13px;}
@@ -102,7 +102,7 @@
       tools.innerHTML =
         '<div class="gd-canvas-tool-row">' +
           '<button type="button" class="gd-canvas-size-button" data-c="size">全屏 100% ▾</button>' +
-          '<button type="button" class="gd-canvas-reset" data-c="reset" title="重置画布设置">↺</button>' +
+          '<button type="button" class="gd-canvas-auto" data-c="auto" title="适应可视区域（Shift+1）">自动</button>' +
         '</div>' +
         '<div class="gd-canvas-settings" hidden>' +
           '<div class="gd-canvas-settings-label">画面</div>' +
@@ -162,12 +162,20 @@
       var navRaf = 0;
       var vars = ['--gd-device-w', '--gd-device-h', '--gd-canvas-zoom', '--gd-canvas-y'];
 
+      function viewBounds(){
+        var host=scrollHost.getBoundingClientRect(),height=scrollHost.clientHeight,top=12,bottom=12;
+        var toolbar=$('.gd-canvas-tool-row',tools),dock=$('.gd-bottom-tools',center);
+        if(toolbar){var r=toolbar.getBoundingClientRect();if(r.height>0&&r.height<=120&&r.top>=host.top&&r.bottom<=host.bottom)top=Math.max(top,r.bottom-host.top+12);}
+        if(dock){var d=dock.getBoundingClientRect();if(d.height>0&&d.height<=120&&d.top>=host.top&&d.top<host.bottom)bottom=Math.max(bottom,host.bottom-d.top+12);}
+        top=Math.min(top,height/3);bottom=Math.min(bottom,height/3);
+        return {top:top,bottom:bottom,height:Math.max(1,height-top-bottom)};
+      }
       function logicalCanvasHeight() { return canvasPrefs.mode === 'half' ? 600 : 812; }
       function clamp(value, min, max) { return Math.max(min, Math.min(max, value)); }
       function maxZoomForHost() { return Math.min(2, Math.max(0.1, (scrollHost.clientWidth - 12) / 375)); }
       function minZoomForHost() { return Math.min(0.5, maxZoomForHost()); }
       function syncCanvasControls(z) {
-        wheelOptions.forEach(function(button){var active=button.dataset.wheel===(canvasPrefs.wheelMode||'wheel');button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active));});
+        wheelOptions.forEach(function(button){var active=button.dataset.wheel===(canvasPrefs.wheelMode||'ctrl');button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active));});
         var modeLabel = canvasPrefs.mode === 'half' ? '半屏' : '全屏';
         control('size').textContent = modeLabel + ' ' + Math.round(z * 100) + '% ▾';
         sizeOptions.forEach(function (button) { button.classList.toggle('is-active', button.dataset.mode === canvasPrefs.mode); });
@@ -182,7 +190,7 @@
         var logicalHeight = logicalCanvasHeight();
         navHeight = Math.max(72, Math.round(navWidth * logicalHeight / 375));
         navMap.style.height = navHeight + 'px';
-        var hostHeight = Math.max(1, scrollHost.clientHeight);
+        var hostHeight = viewBounds().height;
         var contentHeight = logicalHeight * actualZoom;
         var viewportHeight = clamp(navHeight * hostHeight / Math.max(1, contentHeight), 16, navHeight);
         var travel = Math.max(0, navHeight - viewportHeight);
@@ -196,16 +204,16 @@
       function applyCanvas() {
         var logicalWidth = 375;
         var logicalHeight = logicalCanvasHeight();
-        var hostWidth = Math.max(1, scrollHost.clientWidth - 12);
+        var hostWidth = Math.max(1, scrollHost.clientWidth - 24),bounds=viewBounds();
         var z = canvasPrefs.fit
-          ? Math.min(1, hostWidth / logicalWidth, Math.max(1,scrollHost.clientHeight-12)/logicalHeight)
+          ? Math.min(1, hostWidth / logicalWidth, bounds.height/logicalHeight)
           : clamp(canvasPrefs.zoom, minZoomForHost(), maxZoomForHost());
         actualZoom = z;
         var contentHeight = logicalHeight * z;
-        maxPanY = Math.max(0, contentHeight - scrollHost.clientHeight);
+        maxPanY = Math.max(0, contentHeight - bounds.height);
         canvasPrefs.panX = 0;
         canvasPrefs.panY = clamp(canvasPrefs.panY || 0, 0, maxPanY);
-        var top = contentHeight <= scrollHost.clientHeight ? (scrollHost.clientHeight - contentHeight) / 2 : -canvasPrefs.panY;
+        var top = bounds.top+(contentHeight<=bounds.height?(bounds.height-contentHeight)/2:-canvasPrefs.panY);
         center.style.setProperty(vars[0], logicalWidth + 'px');
         center.style.setProperty(vars[1], logicalHeight + 'px');
         center.style.setProperty(vars[2], String(z));
@@ -233,12 +241,13 @@
       function centerSelectedInView(key){
         if(!api.active||!key||maxPanY<=1)return false;
         var element=getGeometryElement(key);if(!element||!element.isConnected)return false;
-        var rect=element.getBoundingClientRect(),hostRect=scrollHost.getBoundingClientRect();
+        var rect=element.getBoundingClientRect(),hostRect=scrollHost.getBoundingClientRect(),bounds=viewBounds();
+        if(element.ownerDocument===iframe.contentDocument){var frameRect=iframe.getBoundingClientRect(),frameWidth=iframe.contentWindow&&iframe.contentWindow.innerWidth||375,scale=frameRect.width/Math.max(1,frameWidth);rect={top:frameRect.top+rect.top*scale,bottom:frameRect.top+rect.bottom*scale,width:rect.width*scale,height:rect.height*scale};}
         if(!(rect.width>0&&rect.height>0))return false;
-        var hostTop=hostRect.top,hostBottom=hostTop+scrollHost.clientHeight;
+        var hostTop=hostRect.top+bounds.top,hostBottom=hostTop+bounds.height;
         var fullyVisible=rect.top>=hostTop+1&&rect.bottom<=hostBottom-1;
         if(fullyVisible)return false;
-        var elementCenter=(rect.top+rect.bottom)/2,hostCenter=hostTop+scrollHost.clientHeight/2;
+        var elementCenter=(rect.top+rect.bottom)/2,hostCenter=hostTop+bounds.height/2;
         var delta=elementCenter-hostCenter;
         if(Math.abs(delta)<1.5)return false;
         var previous=canvasPrefs.panY,next=clamp(previous+delta,0,maxPanY);
@@ -250,29 +259,17 @@
       api.centerSelectedInView=centerSelectedInView;
       function setZoom(nextZoom, anchorY) {
         var oldZoom = actualZoom || 1;
-        var hostRect = scrollHost.getBoundingClientRect();
-        var py = Number.isFinite(anchorY) ? anchorY - hostRect.top : scrollHost.clientHeight / 2;
+        var hostRect = scrollHost.getBoundingClientRect(),bounds=viewBounds();
+        var py = Number.isFinite(anchorY) ? anchorY - hostRect.top : bounds.top+bounds.height/2;
         var oldTop = viewBox.getBoundingClientRect().top - hostRect.top;
         var canvasY = (py - oldTop) / oldZoom;
         canvasPrefs.fit = false;
         canvasPrefs.zoom = clamp(Math.round(nextZoom * 100) / 100, minZoomForHost(), maxZoomForHost());
         var newHeight = logicalCanvasHeight() * canvasPrefs.zoom;
         var desiredTop = py - canvasY * canvasPrefs.zoom;
-        maxPanY = Math.max(0, newHeight - scrollHost.clientHeight);
-        canvasPrefs.panY = newHeight > scrollHost.clientHeight ? clamp(-desiredTop, 0, maxPanY) : 0;
+        maxPanY = Math.max(0, newHeight - bounds.height);
+        canvasPrefs.panY = newHeight > bounds.height ? clamp(bounds.top-desiredTop, 0, maxPanY) : 0;
         canvasPrefs.panX = 0;
-        changeCanvas();
-      }
-      function resetCanvas() {
-        canvasPrefs.mode = 'full';canvasPrefs.wheelMode='wheel';
-        canvasPrefs.density = 2;
-        canvasPrefs.width = 375;
-        canvasPrefs.height = 812;
-        canvasPrefs.fit = true;
-        canvasPrefs.zoom = 1;
-        canvasPrefs.panX = 0;
-        canvasPrefs.panY = 0;
-        settings.hidden = true;
         changeCanvas();
       }
       sizeOptions.forEach(function (button) {
@@ -292,7 +289,7 @@
       });
       listen(control('size'),'wheel',function(event){if(!event.deltaY)return;event.preventDefault();event.stopPropagation();var percentage=Math.round(actualZoom*100),next=event.deltaY<0?(Math.floor(percentage/10)+1)*10:(Math.ceil(percentage/10)-1)*10;setZoom(next/100);},{passive:false});
       listen(control('size'), 'click', function (event) { event.stopPropagation(); settings.hidden = !settings.hidden; });
-      listen(control('reset'), 'click', resetCanvas);
+      listen(control('auto'),'click',function(){api.fitView();});
       listen(document, 'pointerdown', function (event) {
         if (settings.hidden) return;
         if (settings.contains(event.target) || control('size').contains(event.target)) return;
@@ -343,7 +340,7 @@
       listen(previewBox, 'wheel', function (event) {
         if (tools.contains(event.target) || navigatorPanel.contains(event.target)) return;
         if (event.target && event.target.closest && event.target.closest('#gd-workbench-left,#gd-workbench-right,#gd-component-drawer')) return;
-        if((canvasPrefs.wheelMode||'wheel')==='ctrl'&&!event.ctrlKey&&!event.metaKey){if(maxPanY>1){event.preventDefault();setVirtualPan(canvasPrefs.panY+event.deltaY,true);}return;}
+        if((canvasPrefs.wheelMode||'ctrl')==='ctrl'&&!event.ctrlKey&&!event.metaKey){if(maxPanY>1){event.preventDefault();setVirtualPan(canvasPrefs.panY+event.deltaY,true);}return;}
         nextWheelZoom(event, event.clientY);
       }, { passive: false });
       var canvasRaf = 0;
@@ -384,7 +381,7 @@
 
 
   }
-  installGrootViewport.moduleVersion = '1.1.0';
+  installGrootViewport.moduleVersion = '1.1.1';
   installGrootViewport.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';

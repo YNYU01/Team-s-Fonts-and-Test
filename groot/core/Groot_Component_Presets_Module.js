@@ -3,7 +3,7 @@
 /* 设计模式默认预设的唯一参数来源；用户预设仅存储原生业务属性，不存实例身份或槽位子树。 */
 var BUILTINS = {
   frame: {
-    static: {},
+    static: {backgroundColor:"rgba(0,0,0,0)"},
     styles: {}
   },
   image: {
@@ -16,7 +16,7 @@ var BUILTINS = {
       tabUnselectedTextColor: "rgba(0,0,0,0)", tabSelectedTextColor: "rgba(0,0,0,0)",
       tabUnselectedBgColor: "rgba(0,0,0,0)", tabSelectedBgColor: "rgba(0,0,0,0)",
       tabSelectedBorderColor: "rgba(0,0,0,0)", tabUnselectedBorderColor: "rgba(0,0,0,0)",
-      banedKey: "", defaultTabKey: "", isLazy: false, tabWidth: 375, tabHeight: 375,
+      banedKey: "", defaultTabKey: "", isLazy: false, tabWidth: 375, tabHeight: 80,
       tabHeaderMarginBottom: 0, tabCount: 2, isFlexWidth: true
     },
     styles: {}
@@ -135,7 +135,7 @@ function factory(options){
   entries:function(key,id){var row=list(key);if(id==='builtin'){var cfg=builtin(key);return flat({propsData:{static:cfg.static},styles:cfg.styles},'');}var item=row.items.find(function(v){return v.id===id;});if(!item)throw Error('预设不存在。');return cleanEntries(item.entries);}
  };
 }
-factory.moduleVersion='1.1.1';factory.moduleUrl=global.document&&global.document.currentScript&&global.document.currentScript.src||'';
+factory.moduleVersion='1.1.2';factory.moduleUrl=global.document&&global.document.currentScript&&global.document.currentScript.src||'';
 factory.builtins=BUILTINS;factory.typeKeys=TYPE_KEYS;
 global.GrootModules=global.GrootModules||{};global.GrootModules.componentPresets=factory;
 })(window);
