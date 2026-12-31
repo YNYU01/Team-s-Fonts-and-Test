@@ -1383,13 +1383,13 @@ class grootComponent {
 
 /* ===== ABSTRACT DATA AND NATIVE IMPORT ===== */
 
-/* Groot Cut Import Module v2.5.1
+/* Groot Cut Import Module
    正式 CDN 模块：生成稀疏候选组件树，复用书签的上传/原生实例化/工程版本历史接口。
    不在本模块维护独立工程历史或组件模板。 */
 (function (global) {
   "use strict";
 
-  const VERSION = "2.8.3";
+  const VERSION = "2.9.0";
   if (typeof global.addLog !== "function") {
     global.addLog = function () {};
   }
@@ -1777,7 +1777,7 @@ class grootComponent {
       }
       result.push.apply(result,fallback);
       const files=normalizeImportFiles(result);
-      if(!files.length)throw new Error("文件夹为空或没有可读取文件；也可点击「选择文件夹」重试。");
+      if(!files.length)throw new Error("文件夹为空或没有可读取文件；请重新拖入文件夹。");
       return files;
     })();
   }
@@ -1786,7 +1786,7 @@ class grootComponent {
     files=normalizeImportFiles(files);
     const hadZip=files.some(item=>/\.zip$/i.test(item.name));
     files=files.filter(item=>! /\.zip$/i.test(item.name));
-    if(!files.length)throw new Error(hadZip?"暂不支持 ZIP，请先解压并选择文件夹。":"根目录没有可导入文件，子文件夹暂不读取。");
+    if(!files.length)throw new Error(hadZip?"暂不支持 ZIP，请先解压并拖入文件夹。":"根目录没有可导入文件，子文件夹暂不读取。");
     const jsonFile = selectedJsonFile || files.find(item => /\.json$/i.test(item.name));
     let originalPageInfo, isProjectJson = false;
     if (jsonFile) {
@@ -1804,7 +1804,7 @@ class grootComponent {
         throw new Error("JSON 格式不包含任何有效的 Groot pages[path].setting 页面，无法转换为候选图层树。");
       }
     } else {
-      if(!files.some(item=>/\.(png|jpe?g|webp|gif|svg|txt|pag|mp4|webm|mov)$/i.test(item.name)))throw new Error("没有读取到可解析切图。请使用「选择文件夹」或拖入实际切图文件夹。");
+      if(!files.some(item=>/\.(png|jpe?g|webp|gif|svg|txt|pag|mp4|webm|mov)$/i.test(item.name)))throw new Error("没有读取到可解析切图。请拖入实际切图文件夹。");
       const worker = new grootComponent(0, importFolderName(files));
       originalPageInfo = await worker.compMixFromSclies(files);
       if(Object.values(originalPageInfo.pages).every(page=>Object.keys(page.setting||{}).length<=1))throw new Error("已读取文件，但未生成切图组件；请检查文件格式和命名规则。");
@@ -2241,9 +2241,7 @@ class grootComponent {
         </div>
         <div class="upload">
           <div class="drop" id="drop">拖入 JSON、切图文件或文件夹 · 点击选择文件</div>
-          <button id="chooseFolder" type="button">选择文件夹</button>
           <input id="files" type="file" multiple accept=".json,.png,.jpg,.jpeg,.webp,.gif,.bmp,.pag,.svga,.mp4,.webm">
-          <input id="folder" type="file" multiple webkitdirectory>
           <div class="dataset-bar">
             <select class="dataset-select" id="datasetSelect" aria-label="选择候选集" disabled><option value="">暂无候选集</option></select>
             <button id="removeDataset" type="button" title="移除当前候选集" disabled>移除</button>
@@ -2331,7 +2329,7 @@ class grootComponent {
       const zipCount=normalized.filter(item=>/\.zip$/i.test(item.name)).length;
       const files=normalized.filter(item=>! /\.zip$/i.test(item.name));
       if(!files.length){
-        $("#uploadStatus").textContent=zipCount?"暂不支持 ZIP，请先解压并选择文件夹。":"根目录没有可导入文件，子文件夹暂不读取。";
+        $("#uploadStatus").textContent=zipCount?"暂不支持 ZIP，请先解压并拖入文件夹。":"根目录没有可导入文件，子文件夹暂不读取。";
         return Promise.resolve();
       }
       const run = async function () {
@@ -2519,10 +2517,8 @@ class grootComponent {
     function paintCandidateSelection() {
       shadow.querySelectorAll(".gd-layer-row").forEach(el => el.classList.toggle("is-selected", selectedIds.has(el.dataset.nodeId)));
     }
-    $("#chooseFolder").addEventListener("click", () => $("#folder").click());
     $("#drop").addEventListener("click", () => $("#files").click());
     $("#files").addEventListener("change", event => { addFiles(event.target.files); event.target.value = ""; });
-    $("#folder").addEventListener("change", event => { addFiles(event.target.files); event.target.value = ""; });
     $("#datasetSelect").addEventListener("change", event => { activeDatasetId = event.target.value || null; renderDataset(); $("#tree").focus(); });
     $("#removeDataset").addEventListener("click", () => {
       const index = datasets.findIndex(item => item.id === activeDatasetId);

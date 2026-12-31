@@ -110,6 +110,8 @@
             '<button type="button" data-mode="full">全屏</button>' +
             '<button type="button" data-mode="half">半屏</button>' +
           '</div>' +
+          '<div class="gd-canvas-settings-label">缩放偏好</div>' +
+          '<div class="gd-canvas-segment gd-canvas-wheel-options"><button type="button" data-wheel="wheel">滚轮</button><button type="button" data-wheel="ctrl">Ctrl+滚轮</button></div>' +
           '<div class="gd-canvas-settings-label">设计倍率</div>' +
           '<div class="gd-canvas-density">' +
             '<button type="button" data-density="1">1×</button>' +
@@ -120,6 +122,7 @@
       var control = function (k) { return $('[data-c="' + k + '"]', tools); };
       var settings = $('.gd-canvas-settings', tools);
       var sizeOptions = $$('.gd-canvas-size-options [data-mode]', tools);
+      var wheelOptions=$$('[data-wheel]',tools);
       var densityOptions = $$('.gd-canvas-density [data-density]', tools);
 
       var navigatorPanel = document.createElement('div');
@@ -164,10 +167,11 @@
       function maxZoomForHost() { return Math.min(2, Math.max(0.1, (scrollHost.clientWidth - 12) / 375)); }
       function minZoomForHost() { return Math.min(0.5, maxZoomForHost()); }
       function syncCanvasControls(z) {
+        wheelOptions.forEach(function(button){var active=button.dataset.wheel===(canvasPrefs.wheelMode||'wheel');button.classList.toggle('is-active',active);button.setAttribute('aria-pressed',String(active));});
         var modeLabel = canvasPrefs.mode === 'half' ? '半屏' : '全屏';
         control('size').textContent = modeLabel + ' ' + Math.round(z * 100) + '% ▾';
         sizeOptions.forEach(function (button) { button.classList.toggle('is-active', button.dataset.mode === canvasPrefs.mode); });
-        densityOptions.forEach(function (button) { button.classList.toggle('is-active', Number(button.dataset.density) === canvasPrefs.density); });
+      densityOptions.forEach(function (button) { button.classList.toggle('is-active', Number(button.dataset.density) === canvasPrefs.density); });
       }
       function scheduleNavigatorDraw() {
         if (navRaf) return;
@@ -194,7 +198,7 @@
         var logicalHeight = logicalCanvasHeight();
         var hostWidth = Math.max(1, scrollHost.clientWidth - 12);
         var z = canvasPrefs.fit
-          ? Math.min(1, hostWidth / logicalWidth)
+          ? Math.min(1, hostWidth / logicalWidth, Math.max(1,scrollHost.clientHeight-12)/logicalHeight)
           : clamp(canvasPrefs.zoom, minZoomForHost(), maxZoomForHost());
         actualZoom = z;
         var contentHeight = logicalHeight * z;
@@ -212,6 +216,7 @@
         if (api.active) updateHighlight();
       }
       api.applyCanvas = applyCanvas;
+      api.fitView=function(){canvasPrefs.fit=true;canvasPrefs.panY=0;changeCanvas();};
       function changeCanvas() {
         canvasPrefs.width = 375;
         canvasPrefs.height = logicalCanvasHeight();
@@ -259,7 +264,7 @@
         changeCanvas();
       }
       function resetCanvas() {
-        canvasPrefs.mode = 'full';
+        canvasPrefs.mode = 'full';canvasPrefs.wheelMode='wheel';
         canvasPrefs.density = 2;
         canvasPrefs.width = 375;
         canvasPrefs.height = 812;
@@ -278,12 +283,14 @@
           changeCanvas();
         });
       });
+      wheelOptions.forEach(function(button){listen(button,'click',function(){canvasPrefs.wheelMode=button.dataset.wheel==='ctrl'?'ctrl':'wheel';saveCanvas();applyCanvas();});});
       densityOptions.forEach(function (button) {
         listen(button, 'click', function () {
           canvasPrefs.density = Number(button.dataset.density) === 1 ? 1 : 2;
           changeCanvas();
         });
       });
+      listen(control('size'),'wheel',function(event){if(!event.deltaY)return;event.preventDefault();event.stopPropagation();var percentage=Math.round(actualZoom*100),next=event.deltaY<0?(Math.floor(percentage/10)+1)*10:(Math.ceil(percentage/10)-1)*10;setZoom(next/100);},{passive:false});
       listen(control('size'), 'click', function (event) { event.stopPropagation(); settings.hidden = !settings.hidden; });
       listen(control('reset'), 'click', resetCanvas);
       listen(document, 'pointerdown', function (event) {
@@ -336,6 +343,7 @@
       listen(previewBox, 'wheel', function (event) {
         if (tools.contains(event.target) || navigatorPanel.contains(event.target)) return;
         if (event.target && event.target.closest && event.target.closest('#gd-workbench-left,#gd-workbench-right,#gd-component-drawer')) return;
+        if((canvasPrefs.wheelMode||'wheel')==='ctrl'&&!event.ctrlKey&&!event.metaKey){if(maxPanY>1){event.preventDefault();setVirtualPan(canvasPrefs.panY+event.deltaY,true);}return;}
         nextWheelZoom(event, event.clientY);
       }, { passive: false });
       var canvasRaf = 0;
@@ -363,6 +371,7 @@
         api.centerSelectedInView = null;
         api.navigator = null;
         api.virtualScroll = null;
+        api.fitView=null;
         restoreAttr(scrollHost, oldScrollStyle);
         restoreAttr(center, oldCenterStageStyle);
         restoreAttr(iframe, oldFrameStyle);
@@ -375,9 +384,10 @@
 
 
   }
-  installGrootViewport.moduleVersion = '1.0.0';
+  installGrootViewport.moduleVersion = '1.1.0';
   installGrootViewport.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';
   registry.viewport = installGrootViewport;
 })(window);
+
