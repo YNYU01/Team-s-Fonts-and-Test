@@ -164,7 +164,7 @@
 
       function viewBounds(){
         var host=scrollHost.getBoundingClientRect(),height=scrollHost.clientHeight,top=12,bottom=12;
-        var toolbar=$('.gd-canvas-tool-row',tools),dock=$('.gd-bottom-tools',center);
+        var toolbar=$('.gd-canvas-tool-row',tools),dock=$('.gd-bottom-tools',center)||$('.gd-bottom-tools');
         if(toolbar){var r=toolbar.getBoundingClientRect();if(r.height>0&&r.height<=120&&r.top>=host.top&&r.bottom<=host.bottom)top=Math.max(top,r.bottom-host.top+12);}
         if(dock){var d=dock.getBoundingClientRect();if(d.height>0&&d.height<=120&&d.top>=host.top&&d.top<host.bottom)bottom=Math.max(bottom,host.bottom-d.top+12);}
         top=Math.min(top,height/3);bottom=Math.min(bottom,height/3);
@@ -368,7 +368,7 @@
         api.centerSelectedInView = null;
         api.navigator = null;
         api.virtualScroll = null;
-        api.fitView=null;
+        api.fitView=null;api.applyCanvas=null;
         restoreAttr(scrollHost, oldScrollStyle);
         restoreAttr(center, oldCenterStageStyle);
         restoreAttr(iframe, oldFrameStyle);
@@ -381,7 +381,7 @@
 
 
   }
-  installGrootViewport.moduleVersion = '1.1.1';
+  installGrootViewport.moduleVersion = '1.1.2';
   installGrootViewport.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';

@@ -180,7 +180,9 @@
     var api = ctx.api;
     var $ = ctx.$;
     var $$ = ctx.$$;
-    var cleanups = api.cleanupFns;
+    var cleanups=[],ownedNodes=[],restores=[],active=true;
+    function patchStyle(node,name,value){var previous=node.style[name];restores.push(function(){if(node.style[name]===value)node.style[name]=previous;});node.style[name]=value;}
+    function patchAttribute(node,name,value){var previous=node.getAttribute(name);restores.push(function(){if(node.getAttribute(name)===value){if(previous===null)node.removeAttribute(name);else node.setAttribute(name,previous);}});node.setAttribute(name,value);}
     function listen(target, type, handler, options) {
       if (!target) return;
       target.addEventListener(type, handler, options);
@@ -200,7 +202,7 @@
       try {
         var picker = new window.EyeDropper();
         var result = await picker.open();
-        dispatchInput(input, String(result.sRGBHex || '').toUpperCase());
+        if(active)dispatchInput(input, String(result.sRGBHex || '').toUpperCase());
       } catch (_) {
         console.log('[Groot Design] 用户取消了吸色操作');
       }
@@ -208,7 +210,8 @@
 
     /** JSON 文件拖入导入区：复用 Groot 原生隐藏 input/change 流程。 */
     var dropZone = $('.iqTTwr') || document.body;
-    var dragDepth = 0;
+    var dragDepth = 0,originalBorder=dropZone&&dropZone.style.border||'';
+    restores.push(function(){if(dropZone&&dropZone.style)dropZone.style.border=originalBorder;});
     var isFileDrag = function (event) {
       var types = event.dataTransfer && event.dataTransfer.types;
       if (!types) return false;
@@ -227,7 +230,7 @@
       event.preventDefault();
       event.stopPropagation();
       dragDepth = Math.max(0, dragDepth - 1);
-      if (!dragDepth && dropZone && dropZone.style) dropZone.style.border = '';
+      if (!dragDepth && dropZone && dropZone.style) dropZone.style.border = originalBorder;
     };
     function importJSONFile(file) {
       if (!file || !/\.json$/i.test(file.name || '')) return;
@@ -275,7 +278,7 @@
       event.preventDefault();
       event.stopPropagation();
       dragDepth = 0;
-      if (dropZone && dropZone.style) dropZone.style.border = '';
+      if (dropZone && dropZone.style) dropZone.style.border = originalBorder;
       importJSONFile(file);
     };
     listen(dropZone, 'dragover', dragOver);
@@ -290,10 +293,8 @@
         var input = $('.ivu-color-picker-confirm input[type="text"]');
         if (!input || !input.parentNode || input.parentNode.dataset.gdColorTools === '1') return;
         var parent = input.parentNode;
-        parent.dataset.gdColorTools = '1';
-        parent.style.display = 'flex';
-        parent.style.alignItems = 'center';
-        parent.style.gap = '4px';
+        parent.dataset.gdColorTools='1';restores.push(function(){delete parent.dataset.gdColorTools;});
+        patchStyle(parent,'display','flex');patchStyle(parent,'alignItems','center');patchStyle(parent,'gap','4px');
         var pick = document.createElement('button');
         pick.type = 'button';
         pick.title = '系统吸色器';
@@ -308,7 +309,7 @@
         transparent.style.cssText = 'width:18px;height:18px;padding:0;border:0;border-radius:3px;overflow:hidden;cursor:pointer;background:conic-gradient(#bbb 25%,#fff 0 50%,#bbb 0 75%,#fff 0) 0 0/10px 10px;';
         transparent.addEventListener('click', function () { dispatchInput(input, '#ffffff00'); });
         parent.appendChild(pick);
-        parent.appendChild(transparent);
+        parent.appendChild(transparent);ownedNodes.push(pick,transparent);
       }, 100);
       cleanups.push(function () { clearTimeout(timer); });
     };
@@ -321,12 +322,12 @@
         var parent = input.parentNode;
         if (!parent || $('.clear-btn', parent)) return;
         if (getComputedStyle(parent).position === 'static') {
-          parent.style.position = 'relative';
-          if (parent.parentNode) parent.parentNode.style.minWidth = '200px';
+          patchStyle(parent,'position','relative');
+          if(parent.parentNode)patchStyle(parent.parentNode,'minWidth','200px');
         }
         var fileInput = parent.parentNode && parent.parentNode.parentNode &&
           $('input[type="file"]', parent.parentNode.parentNode);
-        if (fileInput) fileInput.setAttribute('accept', '.jpg,.jpeg,.gif,.png,.bmp,.pag,.webp,.svg');
+        if(fileInput)patchAttribute(fileInput,'accept','.jpg,.jpeg,.gif,.png,.bmp,.pag,.webp,.svg');
         var clear = document.createElement('button');
         clear.type = 'button';
         clear.className = 'clear-btn';
@@ -334,14 +335,14 @@
         clear.style.cssText = 'display:none;width:12px;height:12px;top:10px;right:4px;padding:0;border:0;background:transparent;position:absolute;cursor:pointer;';
         clear.innerHTML = '<svg viewBox="0 0 18 18" width="100%" height="100%" aria-hidden="true"><circle cx="9" cy="9" r="8" fill="black" fill-opacity=".6"/><path d="M5 5l8 8M13 5l-8 8" stroke="white" stroke-width="1.5" stroke-linecap="round"/></svg>';
         clear.addEventListener('click', function () { dispatchInput(input, ''); });
-        parent.appendChild(clear);
+        parent.appendChild(clear);ownedNodes.push(clear);
       });
     }
     var propertyContainer = $('.panel-content');
     attachClearButtons(propertyContainer);
     if (propertyContainer) {
       var inputObserver = new MutationObserver(function () {
-        attachClearButtons(propertyContainer);
+        if(active)attachClearButtons(propertyContainer);
       });
       inputObserver.observe(propertyContainer, { childList: true, subtree: true });
       cleanups.push(function () { inputObserver.disconnect(); });
@@ -350,6 +351,7 @@
     /** 初始化不主动切换原生侧栏。 */
 
     return function cleanupLegacyHelpers() {
+      if(!active)return;active=false;ownedNodes.forEach(function(node){node.remove();});restores.reverse().forEach(function(restore){restore();});
       cleanups.splice(0).forEach(function (fn) { try { fn(); } catch (_) {} });
     };
   }
@@ -359,13 +361,20 @@
     if (!ctx || !ctx.api || typeof ctx.$ !== 'function' || typeof ctx.$$ !== 'function') {
       throw new Error('[Groot UI] Missing required workbench context.');
     }
-    installNativeOptimization(ctx.api);
-    return installLegacyHelpers(ctx);
+    var style=installNativeOptimization(ctx.api),cleanup=installLegacyHelpers(ctx),disposed=false;
+    return function(){if(disposed)return;disposed=true;cleanup();if(style&&style.parentNode)style.remove();if(ctx.api.nativeStyle===style)ctx.api.nativeStyle=null;};
   }
 
-  installGrootUI.moduleVersion = '1.0.0';
+  function installWorkbenchIcons(){
+    var style=document.createElement('style');style.id='gd-workbench-icon-style';
+    style.textContent='@font-face{font-family:"GrootComponents";src:url("'+FONT_URL+'") format("truetype");font-weight:normal;font-style:normal;font-display:block;}'+Object.keys(COMPONENT_ICON_MAP).map(function(key){var code=COMPONENT_ICON_MAP[key].toString(16);return '#gd-component-drawer .gd-component-item[data-groot-key="'+key+'"] .gd-component-icon::before,#gd-workbench-left .gd-layer-row[data-groot-key="'+key+'"] .gd-layer-icon::before{font-family:"GrootComponents"!important;content:"\\'+code+'"!important;}';}).join('');
+    document.head.appendChild(style);return function(){style.remove();};
+  }
+  installGrootUI.installIcons=installWorkbenchIcons;
+  installGrootUI.moduleVersion = '1.1.0';
   installGrootUI.moduleUrl = global.document && global.document.currentScript
     ? global.document.currentScript.src
     : '';
   registry.ui = installGrootUI;
 })(window);
+
